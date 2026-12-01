@@ -80,8 +80,14 @@ jobs:
           fi
           printf 'public_key=%s\n' "$actual" >> "$GITHUB_OUTPUT"
 
-  packages:
+  validation:
     needs: prepare
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.prepare.outputs.commit }}
+
+  packages:
+    needs: [prepare, validation]
     uses: ./.github/workflows/build.yml
     with:
       ref: ${{ needs.prepare.outputs.commit }}
