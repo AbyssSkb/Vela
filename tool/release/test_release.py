@@ -9,6 +9,7 @@ import tempfile
 from textwrap import dedent
 import unittest
 
+from acceptance import PLATFORMS, PREVIEWS, RECOVERY, SCENARIOS
 from feeds import generate, public_key, required_artifacts, signed_json
 from android_signing import RELEASE_CERT_SHA256, configure, verify_release_signer
 from macos_entitlements import validate as validate_macos_entitlements
@@ -107,6 +108,17 @@ class ReleaseTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(any(command[1] in ('create', 'edit', 'upload') for command in commands))
 
+    def test_publication_requires_candidate_bound_acceptance(self):
+        for change in ('missing acceptance', 'wrong acceptance commit', 'wrong acceptance digest',
+                       'short lifecycle', 'short recovery', 'stable untested', 'wrong build run',
+                       'wrong acceptance run', 'wrong smoke source'):
+            with self.subTest(change=change):
+                result, commands = self.run_publication(True, change=change)
+                self.assertNotEqual(result.returncode, 0, result.stderr)
+                self.assertFalse(any(command[1] in ('create', 'edit', 'upload') for command in commands))
+        result, _ = self.run_publication(True, candidate='1.2.3-beta.2', change='stable untested')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_beta_and_stable_publication_only_refresh_their_own_channel(self):
         cases = (
             ('1.2.3-beta.2', '1.2.3-beta.1+41', 'updates'),
@@ -139,7 +151,7 @@ class ReleaseTests(unittest.TestCase):
             root = Path(directory)
             scripts = root / 'tool' / 'release'
             scripts.mkdir(parents=True)
-            for name in ('version.py', 'publish.sh', 'feeds.py', 'publication.py'):
+            for name in ('version.py', 'publish.sh', 'feeds.py', 'publication.py', 'acceptance.py'):
                 shutil.copyfile(source / name, scripts / name)
             tag = f'v{candidate}'
             channel = 'updates' if '-' in candidate else 'updates-stable'
@@ -195,6 +207,34 @@ class ReleaseTests(unittest.TestCase):
                         (root / folder / name).write_text(contents[name])
 
             commit = 'a' * 40
+            digests = {name: 'sha256:' + hashlib.sha256(data.encode()).hexdigest()
+                       for name, data in contents.items()}
+            contents['candidate-build.json'] = json.dumps(dict(
+                schema=1, tag=tag, commit=commit, build=42, buildRun=123, assets=digests))
+            if change != 'missing acceptance':
+                row = dict(device='fixture device', os='fixture OS', network='same and different',
+                           direction='both', notes='reviewed fixture', result='pass',
+                           lifecycleCycles=20, processRestarts=3, recoveryRepeats=2,
+                           unresolvedRegressions=0)
+                evidence = dict(schema=1, tag=tag, commit=commit, build=42, buildRun=123,
+                                smokeRun=124,
+                                assets=digests.copy(),
+                                checks={'platforms': {name: row.copy() for name in (*PLATFORMS, *PREVIEWS)},
+                                        'recovery': {name: row.copy() for name in RECOVERY},
+                                        'scenarios': {name: row.copy() for name in SCENARIOS}})
+                if change == 'wrong acceptance commit':
+                    evidence['commit'] = 'b' * 40
+                elif change == 'wrong acceptance digest':
+                    evidence['assets'][packages[0]] = 'sha256:' + '0' * 64
+                elif change == 'short lifecycle':
+                    evidence['checks']['platforms']['android']['lifecycleCycles'] = 19
+                elif change == 'short recovery':
+                    evidence['checks']['recovery'][RECOVERY[0]]['processRestarts'] = 2
+                elif change == 'stable untested':
+                    evidence['checks']['platforms']['android']['result'] = 'not-run'
+                elif change == 'wrong acceptance run':
+                    evidence['buildRun'] = 999
+                contents['acceptance.json'] = json.dumps(evidence)
             release = {
                 'assets': [{'name': name, 'id': str(i), 'state': 'uploaded', 'size': len(data),
                             'digest': 'sha256:' + hashlib.sha256(data.encode()).hexdigest()}
@@ -206,6 +246,12 @@ class ReleaseTests(unittest.TestCase):
             fixture = {'commit': commit, 'prior': prior, 'release': release if publish else None,
                        'contents': contents, 'partial_feed_refresh': change == 'partial feed refresh',
                        'rolling_channel': channel}
+            fixture['run'] = dict(head_sha='b' * 40 if change == 'wrong build run' else commit,
+                                  path='.github/workflows/release.yml', conclusion='success',
+                                  head_branch=tag, event='push')
+            fixture['smoke'] = dict(head_sha=commit, path='.github/workflows/package-smoke.yml',
+                                    conclusion='success', head_branch=tag, event='workflow_dispatch',
+                                    display_title=f"Packaged desktop smoke for {999 if change == 'wrong smoke source' else 123} (all)")
             (root / 'release.json').write_text(json.dumps(fixture))
             gh = root / 'bin' / 'gh'
             gh.write_text('#!/usr/bin/env python3\n' + dedent(r'''
@@ -227,6 +273,8 @@ class ReleaseTests(unittest.TestCase):
                     print(f"version: {fixture['prior']}")
                 elif any('/commits/' in argument for argument in args):
                     print(fixture['commit'])
+                elif any('/actions/runs/' in argument for argument in args):
+                    print(json.dumps(fixture['smoke'] if args[1].endswith('/124') else fixture['run']))
                 elif args[:3] == ['release', 'view', tag] and fixture['release']:
                     print(json.dumps(fixture['release']))
                 elif args[:3] == ['release', 'view', fixture['rolling_channel']] and fixture.get('rolling_exists'):
@@ -262,6 +310,7 @@ class ReleaseTests(unittest.TestCase):
                 'RUNNER_TEMP': str(root), 'GH_REPO': 'owner/Vela', 'TAG': tag,
                 'PUBLISH': str(publish).lower(), 'COMMANDS': str(commands),
                 'APPROVED_FINGERPRINT': '',
+                'GITHUB_RUN_ID': '123',
                 'VELA_UPDATE_PUBLIC_KEY': (base64.b64encode(bytes(32)).decode()
                                            if change == 'wrong key' else public_key(key)),
             }

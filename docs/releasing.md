@@ -16,14 +16,21 @@ The prerelease channel keeps the existing `updates` rolling feed so installed be
 
 ## Prepare and review the draft
 
-1. Merge the proposed `pubspec.yaml` version through the PR workflow. Push the matching `v*` tag to prepare a draft. For an existing tag, run **Release** manually with `tag` set and `publish=false`. [Repository workflow](../AGENTS.md)
-2. Confirm the draft points to the intended tag and commit. Check all five public installers, update feeds, payloads, and `SHA256SUMS`. Android x86_64 is a preview test target. Record clean-install and previous-version upgrade results for the candidate. [Release acceptance checklist](launch-checklist.md)
-3. Write English notes in the draft. Use the release layout and link the English and Chinese user guides at the release tag. Check that the download links lead to the uploaded assets. [Release notes layout](../AGENTS.md#github-releases)
-4. Sign in to `gh` with access to the draft. From a checkout of the candidate tag, verify the assets and calculate the fingerprint.
+1. Merge the proposed `pubspec.yaml` version through the PR workflow. Push the matching `v*` tag to prepare a draft. For an existing tag, run **Release** manually with that tag as the workflow ref, `tag` set to the same value, and `publish=false`. Approve the protected release environment when prompted. [Repository workflow](../AGENTS.md)
+2. Confirm the draft points to the intended tag and commit. Record the successful Release run from `candidate-build.json`, then run the packaged desktop smoke on the same tag with `run_id` set to that run and `target=all`. Check all five public installers, update feeds, payloads, and `SHA256SUMS`. Android x86_64 is a preview test target.
+3. From a checkout of the candidate tag, sign in to `gh`, generate the acceptance record, and fill it with actual results according to the [release acceptance checklist](launch-checklist.md). Set `smokeRun` to the successful desktop smoke run ID.
+
+   ```sh
+   GH_REPO=AbyssSkb/Vela python3 tool/release/publication.py acceptance-template v0.1.0-beta.3 > /tmp/acceptance.json
+   # Edit /tmp/acceptance.json using the recorded results before uploading it.
+   gh release upload v0.1.0-beta.3 /tmp/acceptance.json --clobber
+   ```
+
+4. Write English notes in the draft. Use the release layout and link the English and Chinese user guides at the release tag. Check that the download links lead to the uploaded assets. Verify the candidate evidence and calculate the fingerprint. [Release notes layout](../AGENTS.md#github-releases)
 
    ```sh
    GH_REPO=AbyssSkb/Vela VELA_UPDATE_PUBLIC_KEY="$(gh variable get VELA_UPDATE_PUBLIC_KEY)" \
-     python3 tool/release/publication.py verify v0.1.0-beta.3
+     python3 tool/release/publication.py acceptance v0.1.0-beta.3
    GH_REPO=AbyssSkb/Vela python3 tool/release/publication.py fingerprint v0.1.0-beta.3
    ```
 
@@ -31,7 +38,7 @@ The prerelease channel keeps the existing `updates` rolling feed so installed be
 
 ## Publish the approved draft
 
-Run **Release** manually with the reviewed `tag`, `publish=true`, and the approved `approved_fingerprint`. The workflow checks the fingerprint, publishes the same draft and assets, then refreshes the corresponding beta (`updates`) or stable (`updates-stable`) feed. Open the public version and check that its channel points to it.
+Run **Release** manually with the reviewed `tag`, `publish=true`, and the approved `approved_fingerprint`. The workflow checks the fingerprint, candidate build, smoke run, and acceptance record before publication. Stable publication requires passing applicable official-platform, recovery and compatibility checks; previews may explicitly record failed or unexecuted device checks with the maintainer's acceptance of their limitations. It publishes the same draft and assets, then refreshes the corresponding beta (`updates`) or stable (`updates-stable`) feed. Open the public version and check that its channel points to it.
 
 If the version is public and refreshing the feeds failed, rerun with the same tag and approved fingerprint while it is still the latest version in its own channel. Publication verifies every manifest against the pinned key and the versioned asset's target, build, URL, size, and SHA-256, then checks each rolling feed after uploading; refreshing multiple feeds is not atomic. Publish a new version and tag to replace a broken installer.
 
@@ -52,7 +59,7 @@ General CI selects Flutter checks for Dart changes, desktop data tests for share
 
 ## Configure release credentials once
 
-Set the secrets under **Repository Settings → Secrets and variables → Actions**. Store the keys and passwords in a secure location outside the checkout and reuse them for subsequent versions.
+Set the secrets under **Repository Settings → Environments → release → Environment secrets**, not repository-wide Actions secrets. Store the keys and passwords in a secure location outside the checkout and reuse them for subsequent versions.
 
 | Secret | Value |
 | --- | --- |
@@ -63,6 +70,8 @@ Set the secrets under **Repository Settings → Secrets and variables → Action
 | `ANDROID_KEY_PASSWORD` | Key password |
 
 Set `VELA_UPDATE_PUBLIC_KEY` to the raw 32-byte Ed25519 public key encoded in Base64. The release workflow checks that this value matches the private key. Protect the `release` environment and keep signing material outside PR jobs.
+
+For a repository previously using repository-wide secrets, enter the same original values in the protected environment. Check the pinned update public key and Android release signer against the existing public release. Remove repository-wide copies only after confirming the environment has the original credentials; never regenerate them for migration. `main` requires the three Actions aggregate checks and PRs; version tags are immutable. The `release` environment allows `main` and `v*` tags only and requires maintainer approval.
 
 For the first release, create the keys in a private directory outside the checkout.
 

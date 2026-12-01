@@ -9,6 +9,7 @@ import re
 import subprocess
 import tempfile
 
+import acceptance
 from feeds import required_artifacts, verify_file_signature, verify_manifest
 from version import parse_version, precedence, read_version
 
@@ -58,7 +59,7 @@ def draft_fingerprint(release: dict, commit: str) -> str:
     return hashlib.sha256(snapshot.encode()).hexdigest()
 
 
-def prepare(tag: str, version: dict) -> None:
+def prepare(tag: str, commit: str, version: dict) -> None:
     if release_exists(tag):
         if not json.loads(gh("release", "view", tag, "--json", "isDraft"))["isDraft"]:
             raise ValueError("Refusing to replace assets of an already published version")
@@ -67,6 +68,7 @@ def prepare(tag: str, version: dict) -> None:
         if version["prerelease"]:
             flags.append("--prerelease")
         gh("release", "create", tag, *flags)
+    acceptance.write_origin(tag, commit, version, int(os.environ["GITHUB_RUN_ID"]), Path("dist"), Path("feeds"))
     for directory in (Path("dist"), Path("feeds")):
         gh("release", "upload", tag, *map(str, sorted(directory.glob("*"))), "--clobber")
 
@@ -145,6 +147,7 @@ def publish(repo: str, tag: str, version: dict, commit: str) -> None:
 
     with tempfile.TemporaryDirectory(prefix="vela-publication-") as directory:
         paths = verify_release_assets(repo, tag, version, release, Path(directory))
+        acceptance.verify(repo, tag, commit, version, release["assets"], Path(directory), gh)
 
         current = json.loads(gh("release", "view", tag, "--json", RELEASE_FIELDS))
         if draft_fingerprint(current, tag_commit(repo, tag)) != approved:
@@ -173,7 +176,7 @@ def publish(repo: str, tag: str, version: dict, commit: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("check-version", "prepare", "verify", "publish", "fingerprint"))
+    parser.add_argument("operation", choices=("check-version", "prepare", "verify", "acceptance-template", "acceptance", "publish", "fingerprint"))
     parser.add_argument("tag")
     args = parser.parse_args()
     repo, tag = os.environ["GH_REPO"], args.tag
@@ -190,12 +193,23 @@ def main() -> None:
         raise ValueError("The checkout and pubspec.yaml must match the release tag")
     check_version(repo, tag, version)
     if args.operation == "prepare":
-        prepare(tag, version)
+        prepare(tag, commit, version)
     elif args.operation == "verify":
         release = json.loads(gh("release", "view", tag, "--json", RELEASE_FIELDS))
         with tempfile.TemporaryDirectory(prefix="vela-publication-") as directory:
             verify_release_assets(repo, tag, version, release, Path(directory))
         print(f"Verified all update manifests and package metadata for {tag}")
+    elif args.operation == "acceptance-template":
+        release = json.loads(gh("release", "view", tag, "--json", RELEASE_FIELDS))
+        with tempfile.TemporaryDirectory(prefix="vela-acceptance-") as directory:
+            origin = acceptance.verified_origin(repo, tag, commit, version, release["assets"], Path(directory), gh)
+        print(json.dumps(acceptance.template(origin), indent=2, sort_keys=True))
+    elif args.operation == "acceptance":
+        release = json.loads(gh("release", "view", tag, "--json", RELEASE_FIELDS))
+        with tempfile.TemporaryDirectory(prefix="vela-acceptance-") as directory:
+            verify_release_assets(repo, tag, version, release, Path(directory))
+            acceptance.verify(repo, tag, commit, version, release["assets"], Path(directory), gh)
+        print(f"Verified candidate acceptance record for {tag}")
     elif args.operation == "publish":
         publish(repo, tag, version, commit)
 
