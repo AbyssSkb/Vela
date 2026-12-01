@@ -1902,7 +1902,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           : NoticeKind.info,
       actionLabel: restoreFolder ? t.restoreFolder : openLabel,
       onAction: restoreFolder
-          ? () => _restoreFolder(first.reference)
+          ? () => restoreReceivedFolder(first.reference)
           : batchId != null
           ? () => _showHistory(batchId: batchId)
           : content.link != null
@@ -2525,16 +2525,24 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _restoreFolder(String archive) async {
+  Future<void> restoreReceivedFolder(
+    String archive, {
+    Future<String?> Function()? chooseDestination,
+  }) async {
     if (contentOperationActive || shuttingDown || updates.installing) {
       _message(t.transferBusy, kind: NoticeKind.error);
       return;
     }
     String? tree;
-    if (Platform.isAndroid) {
+    if (chooseDestination != null || Platform.isAndroid) {
       try {
-        tree = await const MethodChannel('vela/files')
-            .invokeMethod<String>('pickFolder', {'write': true});
+        final pick =
+            chooseDestination ??
+            () => const MethodChannel('vela/files').invokeMethod<String>(
+              'pickFolder',
+              {'write': true},
+            );
+        tree = await pick();
       } catch (e) {
         debugPrint('Could not choose destination: $e');
         if (mounted) _message(t.folderRestoreFailed, kind: NoticeKind.error);
@@ -2543,6 +2551,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (tree == null || !mounted) return;
     }
     if (shuttingDown || updates.installing) return;
+    if (contentOperationActive) {
+      _message(t.transferBusy, kind: NoticeKind.error);
+      return;
+    }
     String? stagedArchive;
     Directory? restoredTemp;
     try {
@@ -3911,7 +3923,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return;
     }
     if (record.kind.canRestoreFolder) {
-      await _restoreFolder(reference);
+      await restoreReceivedFolder(reference);
       return;
     }
     if (!record.kind.isText) {
