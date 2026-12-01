@@ -4,6 +4,7 @@
     <string name="share_transfer_failed">Could not start the transfer. Share again to retry.</string>
     <string name="too_many_shared_files">You can share up to 100 files at once.</string>
     <string name="notification_requests">Incoming requests</string>
+    <string name="incoming_request_expired">Request expired. Ask the sender to try again.</string>
     <string name="notification_progress">Transfer progress</string>
     <string name="notification_results">Transfer results</string>
     <string name="notification_service">Background receiving</string>

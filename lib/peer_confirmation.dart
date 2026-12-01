@@ -10,6 +10,7 @@ Future<PeerDecision> showPeerConfirmation(
   BuildContext context, {
   required WidgetBuilder builder,
   required Future<void> peerClosed,
+  Future<PeerDecision>? externalDecision,
   bool asDialog = false,
 }) async {
   final navigator = Navigator.of(context, rootNavigator: true);
@@ -26,10 +27,13 @@ Future<PeerDecision> showPeerConfirmation(
     (_) => PeerDecision.connectionClosed,
     onError: (Object _, StackTrace _) => PeerDecision.connectionClosed,
   );
-  final result = await Future.any([choice, closed]);
-  if (result == PeerDecision.connectionClosed &&
-      route.isActive &&
-      navigator.mounted) {
+  final (result, external) = await Future.any([
+    choice.then((value) => (value, false)),
+    closed.then((value) => (value, true)),
+    if (externalDecision != null)
+      externalDecision.then((value) => (value, true)),
+  ]);
+  if (external && route.isActive && navigator.mounted) {
     navigator.removeRoute(route);
   }
   return result;

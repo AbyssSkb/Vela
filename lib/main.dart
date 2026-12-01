@@ -522,7 +522,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           await preferences.reload();
           await _backgroundPresenceChanged();
           await _refreshBackgroundAvailability();
-          return;
+          return null;
         }
         if (call.method == 'shutdown' && DesktopPlatform.isDesktop) {
           shuttingDown = true;
@@ -545,7 +545,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             }
             presenceController.reset();
             await runtime.close();
-            return;
+            return null;
           } catch (_) {
             shuttingDown = false;
             if (mounted && node == null) unawaited(_startNode());
@@ -570,7 +570,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           );
         }
         if (call.method == 'offerDecision') {
-          incomingPrompt?.notificationDecision(call.arguments);
+          return incomingPrompt?.notificationDecision(call.arguments) ?? false;
         }
         if (call.method == 'cancelTransfer' &&
             Platform.isAndroid &&
@@ -584,6 +584,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           final wasMonitoring = monitorPresence;
           foreground = false;
           presenceWindowHidden = true;
+          incomingPrompt?.becameHidden();
           if (wasMonitoring != monitorPresence)
             presenceController.requestMonitoring(enabled: monitorPresence);
         }
@@ -610,6 +611,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             );
           }
         }
+        return null;
       });
     }
     if (Platform.isAndroid || Platform.isMacOS) {
@@ -770,15 +772,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       unawaited(_refreshBackgroundAvailability());
       unawaited(_showLegacyPairingNotice());
       incomingPrompt?.becameVisible();
-      if (Platform.isAndroid ||
-          Platform.isMacOS ||
-          DesktopPlatform.isWindowsOrLinux) {
+      final ownsOfferNotification =
+          Platform.isAndroid && incomingPrompt != null;
+      if (!ownsOfferNotification &&
+          (Platform.isAndroid ||
+              Platform.isMacOS ||
+              DesktopPlatform.isWindowsOrLinux)) {
         unawaited(
           backgroundChannel
               .invokeMethod<void>('clearOffer')
               .catchError((Object _) {}),
         );
       }
+    } else {
+      incomingPrompt?.becameHidden();
     }
     if ((!wasVisible || foreground) &&
         shouldRefreshForVisibility(
@@ -1766,11 +1773,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       prompt = IncomingOfferPrompt(
         backgroundChannel,
         notificationId:
-            !appForeground &&
-                !autoAccept &&
-                (Platform.isAndroid || Platform.isMacOS)
+            !autoAccept &&
+                (Platform.isAndroid || (!appForeground && Platform.isMacOS))
             ? DateTime.now().microsecondsSinceEpoch.toString()
             : null,
+        migrateNotifications: Platform.isAndroid,
       );
       incomingPrompt = prompt;
       final PeerDecision decision;
