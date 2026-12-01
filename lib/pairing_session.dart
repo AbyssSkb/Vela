@@ -42,12 +42,16 @@ class _PairingAttempt {
   final String id;
   final Object? pairingRevision;
   final cancelled = Completer<void>();
+  bool _committing = false;
 
   bool get current =>
       !cancelled.isCompleted &&
       devices.isCurrentPairingRevision(id, pairingRevision);
 
   void cancel() {
+    // Once the serialized membership transaction starts, wait for its result.
+    // Cancelling the transport at that point cannot undo a persisted pairing.
+    if (_committing) return;
     if (!cancelled.isCompleted) cancelled.complete();
   }
 
@@ -56,7 +60,11 @@ class _PairingAttempt {
       id,
       peer.name,
       peer.deviceType,
-      when: () => current,
+      when: () {
+        if (!current) return false;
+        _committing = true;
+        return true;
+      },
     );
     if (saved && current) await devices.syncTrust();
     return saved;
@@ -73,6 +81,7 @@ class _OutgoingAttempt extends _PairingAttempt {
 
   @override
   void cancel() {
+    if (_committing) return;
     super.cancel();
     handle?.cancel();
   }

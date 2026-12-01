@@ -29,15 +29,30 @@ class IncomingPairOffer implements IncomingRequest {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class GatedPairStore extends MemoryPeerStore {
+  final writing = Completer<void>();
+  Completer<void>? release;
+
+  @override
+  Future<void> save(String value) async {
+    final gate = release;
+    if (gate != null) {
+      writing.complete();
+      await gate.future;
+    }
+    await super.save(value);
+  }
+}
+
 void main() {
   const phone = DeviceInfo(name: 'Phone', deviceType: 'mobile');
   late FakeNode node;
-  late MemoryPeerStore store;
+  late GatedPairStore store;
   late PairedDevices devices;
   late PairingSessions sessions;
   setUp(() {
     node = FakeNode()..peerTrusted = false;
-    store = MemoryPeerStore();
+    store = GatedPairStore();
     devices = PairedDevices(
       node: node,
       store: store,
@@ -98,6 +113,58 @@ void main() {
       expect(sessions.isActive, isFalse);
     },
   );
+
+  test(
+    'outgoing cancellation during persistence reports committed pairing',
+    () async {
+      final gate = store.release = Completer<void>();
+      final result = sessions.request(devices, peerId);
+      await store.writing.future;
+      sessions.cancelOutgoing(peerId);
+      gate.complete();
+
+      expect(await result, phone);
+      expect(PeerState.decode(store.saved!).peers[peerId], 'Phone');
+      expect(node.peerTrusted, isTrue);
+      expect(sessions.isActive, isFalse);
+    },
+  );
+
+  test('incoming cancellation during persistence still replies', () async {
+    final gate = store.release = Completer<void>();
+    var replied = false;
+    final offer = IncomingPairOffer(() => replied = true);
+    final result = sessions.receive(
+      devices,
+      offer,
+      peerId,
+      phone,
+      confirm: (_) async => PeerDecision.accepted,
+    );
+    await store.writing.future;
+    sessions.cancel(peerId);
+    gate.complete();
+
+    expect(await result, isTrue);
+    expect(replied, isTrue);
+    expect(PeerState.decode(store.saved!).peers[peerId], 'Phone');
+    expect(node.peerTrusted, isTrue);
+  });
+
+  test('failed persistence is not hidden by late cancellation', () async {
+    final gate = store.release = Completer<void>();
+    final result = sessions.request(devices, peerId);
+    final failure = expectLater(result, throwsStateError);
+    await store.writing.future;
+    sessions.cancelOutgoing(peerId);
+    gate.completeError(StateError('disk unavailable'));
+
+    await failure;
+    expect(store.saved, isNull);
+    expect(devices.state.containsDevice(peerId), isFalse);
+    expect(node.peerTrusted, isFalse);
+    expect(sessions.isActive, isFalse);
+  });
 
   test('crossed outgoing attempts choose one direction', () async {
     final a = PairingCollisionArbitration('b');
