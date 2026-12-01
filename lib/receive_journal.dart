@@ -8,11 +8,26 @@ import 'package:path_provider/path_provider.dart';
 import 'content_kind.dart';
 import 'received_storage.dart';
 
+class ReceiveRecoveryLimitExceeded implements Exception {
+  const ReceiveRecoveryLimitExceeded();
+
+  @override
+  String toString() =>
+      '[vela:save_failed] pending receive recovery limit reached';
+}
+
 /// A private intent exists before transport; Rust commits the checksummed
 /// completion marker before acknowledging the sender. External publication
 /// references are recorded before removing the private source files.
 class ReceiveJournal {
   ReceiveJournal._(this.directory, this._intent);
+
+  // Stop admitting new operations rather than deleting records or files whose
+  // publication state cannot be established. The app has one receiving job.
+  static const maxPending = 128;
+  static const _intentBytes = 64 * 1024;
+  // A batch may hold 100 fully qualified paths, including long Windows paths.
+  static const _markerBytes = 8 * 1024 * 1024;
 
   final Directory directory;
   final Map<String, dynamic> _intent;
@@ -37,6 +52,24 @@ class ReceiveJournal {
     '${(await getApplicationSupportDirectory()).path}/Vela/$profile/receive-recovery',
   ).create(recursive: true);
 
+  static bool _isRecoveryDirectory(FileSystemEntity entity) =>
+      entity is Directory &&
+      entity.uri.pathSegments
+          .where((s) => s.isNotEmpty)
+          .last
+          .startsWith('receive-');
+
+  static Future<Object?> _read(File file, int limit) async {
+    if (await FileSystemEntity.type(file.path, followLinks: false) !=
+            FileSystemEntityType.file ||
+        await file.length() > limit) {
+      throw const FormatException(
+        'Invalid receive recovery metadata size or type',
+      );
+    }
+    return jsonDecode(await file.readAsString());
+  }
+
   static Future<ReceiveJournal> begin({
     required String profile,
     required String destination,
@@ -48,7 +81,14 @@ class ReceiveJournal {
     required String? batchId,
     required int count,
   }) async {
-    final directory = await (await root(profile)).createTemp('receive-');
+    final journalRoot = await root(profile);
+    var pending = 0;
+    await for (final entity in journalRoot.list(followLinks: false)) {
+      if (_isRecoveryDirectory(entity) && ++pending >= maxPending) {
+        throw const ReceiveRecoveryLimitExceeded();
+      }
+    }
+    final directory = await journalRoot.createTemp('receive-');
     final data = staging
         ? '${directory.parent.parent.path}/.vela-${directory.uri.pathSegments.where((s) => s.isNotEmpty).last}'
         : destination;
@@ -79,19 +119,20 @@ class ReceiveJournal {
   }) async {
     final result = <ReceiveJournal>[];
     await for (final entity in (await root(profile)).list(followLinks: false)) {
-      if (entity is! Directory ||
-          !entity.uri.pathSegments
-              .where((s) => s.isNotEmpty)
-              .last
-              .startsWith('receive-')) {
+      if (!_isRecoveryDirectory(entity)) {
         continue;
       }
+      if (result.length >= maxPending) {
+        onUnreadable?.call();
+        break;
+      }
       try {
-        final data = jsonDecode(
-          await File('${entity.path}/intent.json').readAsString(),
+        final data = await _read(
+          File('${entity.path}/intent.json'),
+          _intentBytes,
         );
         final intent = Map<String, dynamic>.from(data as Map);
-        final journal = ReceiveJournal._(entity, intent);
+        final journal = ReceiveJournal._(entity as Directory, intent);
         if (intent['ownsStaging'] is! bool ||
             intent['destination'] is! String ||
             !Directory(intent['destination'] as String).isAbsolute ||
@@ -121,8 +162,13 @@ class ReceiveJournal {
   }
 
   Future<void> _write(String name, Object value) async {
+    final bytes = utf8.encode(jsonEncode(value));
+    final limit = name == 'intent.json' ? _intentBytes : _markerBytes;
+    if (bytes.length > limit) {
+      throw const FormatException('Receive recovery metadata exceeds limit');
+    }
     final temporary = File('${directory.path}/$name.tmp');
-    await temporary.writeAsString(jsonEncode(value), flush: true);
+    await temporary.writeAsBytes(bytes, flush: true);
     await temporary.rename('${directory.path}/$name');
   }
 
@@ -138,8 +184,7 @@ class ReceiveJournal {
 
   /// Verifies the exact paths and contents Rust committed, not merely file existence.
   Future<List<SavedReceivedFile>> verifiedFiles() async {
-    final values =
-        jsonDecode(await File(completionPath).readAsString()) as List;
+    final values = await _read(File(completionPath), _markerBytes) as List;
     if (values.length != count || count < 1 || count > 100) {
       throw const FormatException('Incomplete receive marker');
     }
@@ -179,7 +224,7 @@ class ReceiveJournal {
     ReceivedStorage storage,
   ) async {
     if (!await _published.exists()) return null;
-    final values = jsonDecode(await _published.readAsString()) as List;
+    final values = await _read(_published, _markerBytes) as List;
     if (values.length != count)
       throw const FormatException('Incomplete receive publication');
     final files = <SavedReceivedFile>[];

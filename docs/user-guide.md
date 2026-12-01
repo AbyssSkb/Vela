@@ -110,6 +110,7 @@ Pairings, app settings, and receive history stay on your device. Device identity
 | Background requests stop | Check the device's **Receiving** settings. Look at notification permissions and battery restrictions on Android, menu-bar and sleep state on macOS, or tray and sleep state on Windows/Linux. |
 | Vela does not open when signing in to Windows | **Open at login** registers Vela with Windows. Open **Startup Apps** in Vela's settings and check that Windows also allows it. |
 | A received file is missing or won't paste | Open its record in **Received**, check the save location, and try opening the saved file. Apps differ in which clipboard types they accept. |
+| Too many pending receive recoveries | Restart Vela to recover completed files. If receiving still fails, export diagnostics and contact support. Vela does not delete uncertain recovery records or their files to make room for new transfers. |
 | A folder archive is rejected | Check the uncompressed size, entry count, nesting depth, and whether the folder contains symbolic links. |
 | The update can't install | Check app-installation permission on Android or the AppImage location on Linux. Try again from **About Vela**. |
 

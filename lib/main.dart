@@ -32,6 +32,7 @@ import 'transfer_failure.dart';
 import 'received_storage.dart';
 import 'incoming_offer_prompt.dart';
 import 'received_content.dart';
+import 'receive_journal.dart';
 import 'send_session.dart';
 import 'paired_devices.dart';
 import 'pending_share.dart';
@@ -5565,6 +5566,7 @@ TransferFailure _transferFailure(Object error) => classifyTransferFailure(
 
 String transferErrorMessage(Object error, [AppLocalizations? translations]) {
   final t = translations ?? lookupAppLocalizations(const Locale('zh'));
+  if (error is ReceiveRecoveryLimitExceeded) return t.transferRecoveryLimit;
   final failure = _transferFailure(error);
   if (failure == TransferFailure.unknown && error is StateError) {
     return error.message.toString();

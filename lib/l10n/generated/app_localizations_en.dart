@@ -363,6 +363,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Not enough storage space. Free space on the affected device before trying again.';
 
   @override
+  String get transferRecoveryLimit =>
+      'Too many pending receive recoveries. Restart Vela to recover them; if receiving is still unavailable, export diagnostics and contact support.';
+
+  @override
   String get transferSourceChanged =>
       'The source file changed or is unavailable. Select it again.';
 

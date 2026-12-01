@@ -10,10 +10,23 @@ import 'package:vela/content_kind.dart';
 import 'package:vela/receive_journal.dart';
 import 'package:vela/received_content.dart';
 import 'package:vela/received_storage.dart';
+import 'package:vela/src/rust/api/node.dart';
 import 'package:vela/transfer_history.dart';
 import 'package:vela/transfer_history_store.dart';
 
 import 'support/fakes.dart';
+
+class UnstartedOffer implements IncomingRequest {
+  var declines = 0;
+
+  @override
+  Future<void> decline() async {
+    declines++;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class RejectFirstHistoryWrite extends InMemorySharedPreferencesStore {
   RejectFirstHistoryWrite() : super.empty();
@@ -274,6 +287,67 @@ void main() {
         failed: true,
       ));
       expect(await partial.readAsString(), 'retain this');
+      expect(history.records.value, isEmpty);
+    },
+  );
+
+  test('full recovery metadata declines an offer before transport without deleting retained data', () async {
+    final journal = await intent();
+    final paths = await commitTransport(journal);
+    final root = await ReceiveJournal.root(profile);
+    for (var i = 1; i < ReceiveJournal.maxPending; i++) {
+      await Directory('${root.path}/receive-unreadable-$i').create();
+    }
+    final offer = UnstartedOffer();
+    await expectLater(
+      receiveAcceptedContent(
+        offer: offer,
+        job: FakeTransferJob(),
+        profile: profile,
+        kind: TransferKind.file,
+        offeredName: 'file.txt',
+        contentName: 'file.txt',
+        senderName: () => 'Phone',
+        batchId: null,
+        expectedCount: 1,
+        history: history,
+        storage: storage,
+        stillAuthorized: () => true,
+        onTransportComplete: (_) => fail('transport must not start'),
+        onSaved: () => fail('new file must not be saved'),
+        isCancelled: () => false,
+      ),
+      throwsA(isA<ReceiveRecoveryLimitExceeded>()),
+    );
+    expect(offer.declines, 1);
+    for (final path in paths) expect(await File(path).exists(), isTrue);
+    expect((await root.list().toList()).length, ReceiveJournal.maxPending);
+    expect(await recover(), (recovered: 1, savedPrivately: true, failed: true));
+    expect(history.records.value.length, 2);
+    for (final path in paths) expect(await File(path).exists(), isTrue);
+    final next = await intent();
+    expect(await next.directory.exists(), isTrue);
+  });
+
+  test(
+    'oversized completion metadata is retained as a failed recovery',
+    () async {
+      final journal = await intent();
+      final paths = await commitTransport(journal);
+      final file = await File(journal.completionPath)
+          .open(mode: FileMode.append);
+      try {
+        await file.truncate(8 * 1024 * 1024 + 1);
+      } finally {
+        await file.close();
+      }
+      expect(await recover(), (
+        recovered: 0,
+        savedPrivately: false,
+        failed: true,
+      ));
+      expect(await File(journal.completionPath).exists(), isTrue);
+      for (final path in paths) expect(await File(path).exists(), isTrue);
       expect(history.records.value, isEmpty);
     },
   );

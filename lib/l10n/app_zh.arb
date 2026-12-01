@@ -150,6 +150,7 @@
   "saveFailed": "无法保存文件，请检查存储空间",
   "transferPermissionDenied": "没有访问权限。请检查文件或文件夹授权后重试。",
   "transferStorageFull": "存储空间不足。请先在相关设备上释放空间。",
+  "transferRecoveryLimit": "待恢复的接收记录已达上限。请重启 Vela 恢复记录；若仍无法接收，请导出诊断并联系支持。",
   "transferSourceChanged": "源文件已变更或不可用，请重新选择。",
   "transferNetworkFailed": "连接中断。请检查两台设备及网络后重试。",
   "transferTimedOut": "传输超时。请确认对方设备已打开 Vela 且可以连接。",

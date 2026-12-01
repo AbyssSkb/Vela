@@ -332,6 +332,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get transferStorageFull => '存储空间不足。请先在相关设备上释放空间。';
 
   @override
+  String get transferRecoveryLimit =>
+      '待恢复的接收记录已达上限。请重启 Vela 恢复记录；若仍无法接收，请导出诊断并联系支持。';
+
+  @override
   String get transferSourceChanged => '源文件已变更或不可用，请重新选择。';
 
   @override

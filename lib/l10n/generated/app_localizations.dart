@@ -710,6 +710,12 @@ abstract class AppLocalizations {
   /// **'Not enough storage space. Free space on the affected device before trying again.'**
   String get transferStorageFull;
 
+  /// No description provided for @transferRecoveryLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many pending receive recoveries. Restart Vela to recover them; if receiving is still unavailable, export diagnostics and contact support.'**
+  String get transferRecoveryLimit;
+
   /// No description provided for @transferSourceChanged.
   ///
   /// In en, this message translates to:
