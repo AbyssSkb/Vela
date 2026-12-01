@@ -43,6 +43,8 @@ On macOS, share files and text separately. Vela joins multiple shared text items
 | Your current clipboard | **Clipboard**. Supports text, an image, or one file. |
 | Photos or videos on Android | **Photos**. Select items in the system photo picker. |
 
+On Linux, the clipboard image path limits encoded and decoded image data to 64 MiB. Send larger images as files; a received image remains in **Received** if copying it to the clipboard fails.
+
 Check the destination before sending. If device names match, Vela adds a code to distinguish them. The recipient picker also shows the connection status and offers **Review content** for items such as a file batch or clipboard share.
 
 Vela handles one transfer at a time. In Vela, you can watch progress or cancel the transfer. The send result briefly appears at the bottom of the screen. After a failure you can retry with the same content, choose another device, or discard the send.

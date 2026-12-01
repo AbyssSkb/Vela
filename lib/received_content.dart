@@ -118,9 +118,7 @@ Future<ReceivedContent> copyAndRecordReceivedContent({
     if (kind == TransferKind.text) {
       await clipboard.writeText(text!);
     } else if (kind == TransferKind.image) {
-      await clipboard.writeImage(
-        await File(files.first.reference).readAsBytes(),
-      );
+      await clipboard.writeImageFile(File(files.first.reference));
     } else if (kind == TransferKind.clipboardFile) {
       await clipboard.writeFiles(files.map((file) => file.reference).toList());
     }

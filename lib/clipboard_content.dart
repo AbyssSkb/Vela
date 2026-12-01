@@ -8,6 +8,7 @@ class PlatformClipboard {
   const PlatformClipboard({this.platform});
 
   final TargetPlatform? platform;
+  static const linuxImageLimit = 64 * 1024 * 1024;
   static const channel = MethodChannel('vela/clipboard');
 
   String get _os => platform?.name.toLowerCase() ?? Platform.operatingSystem;
@@ -37,9 +38,38 @@ class PlatformClipboard {
       ? channel.invokeMethod<void>('writeText', {'text': text})
       : Clipboard.setData(ClipboardData(text: text));
 
-  Future<void> writeImage(Uint8List image) => _os == 'linux' || _os == 'windows'
-      ? channel.invokeMethod<void>('writeImage', {'bytes': image})
-      : Pasteboard.writeImage(image);
+  Future<void> writeImage(Uint8List image) async {
+    if (_os == 'linux' && image.length > linuxImageLimit) {
+      throw StateError('Clipboard image exceeds the size limit');
+    }
+    if (_os == 'linux' || _os == 'windows') {
+      await channel.invokeMethod<void>('writeImage', {'bytes': image});
+    } else {
+      await Pasteboard.writeImage(image);
+    }
+  }
+
+  Future<void> writeImageFile(File file) async {
+    if (_os != 'linux') {
+      await writeImage(await file.readAsBytes());
+      return;
+    }
+    final handle = await file.open();
+    final Uint8List image;
+    try {
+      final size = await handle.length();
+      if (size > linuxImageLimit) {
+        throw StateError('Clipboard image exceeds the size limit');
+      }
+      image = await handle.read(size);
+      if (image.length != size || await handle.length() != size) {
+        throw StateError('Clipboard image changed while reading');
+      }
+    } finally {
+      await handle.close();
+    }
+    await writeImage(image);
+  }
 
   Future<void> writeFiles(List<String> references) async {
     if (_usesDocumentProvider || _os == 'windows' || _os == 'linux') {

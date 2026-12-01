@@ -112,6 +112,32 @@ void main() {
   );
 
   test(
+    'Linux rejects an oversized image file before reading it into the channel',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'vela-clipboard-size-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File('${directory.path}/image.png');
+      final handle = await file.open(mode: FileMode.write);
+      await handle.truncate(PlatformClipboard.linuxImageLimit + 1);
+      await handle.close();
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(PlatformClipboard.channel, (
+        call,
+      ) async {
+        calls.add(call);
+        return null;
+      });
+      await expectLater(linux.writeImageFile(file), throwsStateError);
+      expect(calls, isEmpty);
+      await file.writeAsBytes([1, 2, 3]);
+      await linux.writeImageFile(file);
+      expect(calls.single.arguments['bytes'], Uint8List.fromList([1, 2, 3]));
+    },
+  );
+
+  test(
     'Linux uses native image read only when no local files are present',
     () async {
       final bytes = Uint8List.fromList([1, 2, 3]);
