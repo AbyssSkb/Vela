@@ -146,6 +146,9 @@ class AppChannels(private val context: VelaApplication) {
 
     fun discardConfirmedShares(ids: Set<String>) {
         confirmedShares.removeAll { (it["serviceRequest"] as? String) in ids }
+        if (ids.isNotEmpty()) {
+            shareChannel?.invokeMethod("confirmedCancelled", ids.toList())
+        }
     }
 
     private fun withActivity(result: MethodChannel.Result, action: (MainActivity) -> Unit) {
