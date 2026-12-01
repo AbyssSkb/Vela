@@ -177,6 +177,7 @@ impl VelaNode {
                 connection: None,
                 sending: false,
                 remote_path: String::new(),
+                final_udp_bytes_sent: 0,
             }),
             started: AtomicBool::new(false),
             permit: StdMutex::new(Some(permit)),
@@ -188,6 +189,18 @@ pub(super) struct TransferRun<'a>(&'a TransferJob);
 
 impl Drop for TransferRun<'_> {
     fn drop(&mut self) {
+        {
+            let mut state = self.0.transfer.lock().unwrap();
+            if let Some(connection) = state.connection.take() {
+                state.final_udp_bytes_sent = connection.stats().udp_tx.bytes;
+                if state.sending {
+                    state.remote_path = selected_path(&connection).to_owned();
+                    // The sender has consumed the final response (or failed).
+                    // The receiver must not close before the sender reads it.
+                    connection.close(0u32.into(), b"transfer finished");
+                }
+            }
+        }
         self.0.permit.lock().unwrap().take();
     }
 }
@@ -212,8 +225,8 @@ impl TransferJob {
             return TransferProgress {
                 done,
                 total,
-                path: String::new(),
-                udp_bytes_sent: 0,
+                path: state.remote_path.clone(),
+                udp_bytes_sent: state.final_udp_bytes_sent,
             };
         };
         let path = if state.sending {
