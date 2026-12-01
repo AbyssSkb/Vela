@@ -4,6 +4,7 @@
     <string name="share_transfer_failed">无法启动传输，请重新分享。</string>
     <string name="too_many_shared_files">一次最多可分享 100 个文件。</string>
     <string name="notification_requests">接收请求</string>
+    <string name="incoming_request_expired">接收请求已过期，请让对方重试。</string>
     <string name="notification_progress">传输进度</string>
     <string name="notification_results">传输结果</string>
     <string name="notification_service">后台接收</string>
