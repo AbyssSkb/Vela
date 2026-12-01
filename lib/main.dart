@@ -742,6 +742,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final wasMonitoring = monitorPresence;
     final wasVisible = presenceVisible;
     presenceLifecycle = state;
+    if (foreground != (state == AppLifecycleState.resumed)) {
+      windowVisibilityRevision++;
+    }
     if (wasMonitoring != monitorPresence)
       presenceController.requestMonitoring(enabled: monitorPresence);
     foreground = state == AppLifecycleState.resumed;
@@ -1712,10 +1715,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       };
       final autoAccept =
           prefs?.getBool('auto_accept_${widget.profile}') ?? false;
-      final appForeground = Platform.isAndroid || DesktopPlatform.isDesktop
-          ? await backgroundChannel.invokeMethod<bool>('isVisible') ??
-                foreground
+      final visibilityRevision = windowVisibilityRevision;
+      final observedVisibility = Platform.isAndroid || DesktopPlatform.isDesktop
+          ? await backgroundChannel.invokeMethod<bool>('isVisible')
           : true;
+      // A native visibility event or lifecycle transition while the query is
+      // in flight is newer than its result. Use that event for the prompt.
+      final appForeground = visibilityRevision == windowVisibilityRevision
+          ? observedVisibility ?? foreground
+          : foreground;
       if (!mounted || !identical(node, source)) return;
       prompt = IncomingOfferPrompt(
         backgroundChannel,

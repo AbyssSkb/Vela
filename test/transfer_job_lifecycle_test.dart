@@ -72,6 +72,10 @@ class TextOffer implements IncomingRequest {
   final String name;
   final Completer<void>? receiveGate;
   int receives = 0;
+  final connectionClosed = Completer<void>();
+
+  @override
+  Future<void> waitForConnectionClose() => connectionClosed.future;
 
   @override
   IncomingRequestInfo info() => IncomingRequestInfo(
@@ -173,6 +177,67 @@ void main() {
       },
     );
   });
+
+  testWidgets('restoring the window during visibility lookup opens the offer', (
+    tester,
+  ) async {
+    final node = SlotNode();
+    await withHomeTestEnvironment(
+      tester,
+      devices: PeerState(peers: {peerId: 'Phone'}),
+      api: FakeRustApi(node),
+      run: (_) async {
+        final queried = Completer<void>();
+        final visibility = Completer<bool>();
+        const background = MethodChannel('vela/background');
+        final messenger = tester.binding.defaultBinaryMessenger;
+        Future<void> windowEvent(String method) =>
+            messenger.handlePlatformMessage(
+              background.name,
+              const StandardMethodCodec().encodeMethodCall(MethodCall(method)),
+              (_) {},
+            );
+        var notifications = 0;
+        messenger.setMockMethodCallHandler(background, (call) async {
+          if (call.method == 'isVisible') {
+            if (!queried.isCompleted) queried.complete();
+            return visibility.future;
+          }
+          if (call.method == 'offer') notifications++;
+          if (call.method == 'getWindowVisible') return true;
+          return null;
+        });
+        await tester.pumpWidget(
+          const VelaApp(
+            profile: 'test',
+            initialLanguage: 'en',
+            initialAppearance: 'light',
+            initialDiagnosticsEnabled: false,
+          ),
+        );
+        await waitForHome(
+          tester,
+          () =>
+              find.byKey(const ValueKey('peer-$peerId')).evaluate().isNotEmpty,
+        );
+        await windowEvent('hidden');
+        final offer = TextOffer('visible-offer');
+        node.first.complete(offer);
+        await waitForHome(tester, () => queried.isCompleted);
+        await windowEvent('visible');
+        visibility.complete(false);
+
+        final accept = find.byKey(const ValueKey('accept-offer'));
+        await waitForHome(tester, () => accept.evaluate().isNotEmpty);
+        expect(notifications, 0);
+        await tester.tap(accept);
+        await waitForHome(tester, () => offer.receives == 1);
+        final dynamic home = tester.state(find.byType(HomePage));
+        await waitForHome(tester, () => !home.contentOperationActive);
+        expect(home.historyStore.records.value.length, 1);
+      },
+    );
+  }, skip: !Platform.isMacOS);
 
   for (final failPreparation in [true, false]) {
     testWidgets(
