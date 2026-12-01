@@ -11,6 +11,7 @@
 #include <string>
 
 #include "../../shared/desktop/tray_activity.h"
+#include "../../shared/desktop/shutdown_request.h"
 
 class DesktopIntegration {
  public:
@@ -19,7 +20,7 @@ class DesktopIntegration {
 
   std::optional<LRESULT> HandleMessage(UINT message, WPARAM wparam,
                                        LPARAM lparam);
-  void RequestQuit();
+  void RequestQuit(bool system = false);
 
  private:
   void AddTray();
@@ -27,6 +28,7 @@ class DesktopIntegration {
   void ShowWindow();
   void ShowMenu();
   void Emit(const char* event);
+  void FinishQuit(vela::ShutdownRequest::Resolution resolution);
   bool SetLaunchAtLogin(bool enabled);
   std::string LoginStatus() const;
   void HandleBackground(
@@ -46,8 +48,8 @@ class DesktopIntegration {
   bool tray_available_ = false;
   bool background_enabled_ = true;
   vela::TrayActivity activity_;
-  bool quitting_ = false;
-  bool shutdown_complete_ = false;
+  vela::ShutdownRequest shutdown_;
+  UINT_PTR shutdown_timer_ = 0;
   std::wstring node_status_ = L"Starting";
   std::wstring open_label_ = L"Open Vela";
   std::wstring quit_label_ = L"Quit";
