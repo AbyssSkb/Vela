@@ -7,7 +7,7 @@ Record results for each candidate. For each check, note the devices, operating s
 ## Check the candidate
 
 - [ ] Confirm the tag, commit, and version in `pubspec.yaml` agree.
-- [ ] Check CI, packaging, and installer startup results for that commit.
+- [ ] Match the `candidate-build.json` commit, successful Release run and asset digests to the draft, and run desktop startup smoke for both Windows and Linux using that exact run ID.
 - [ ] Confirm the build uses the existing Android signing key and update public key and can reuse application IDs and data locations.
 - [ ] Check the draft's installers, signed update feeds, payloads, and SHA-256 checksums.
 - [ ] Include steps for installation and upgrades. Android debug build users need to back up received files before uninstalling and installing the public build.
@@ -21,6 +21,7 @@ Record results for each candidate. For each check, note the devices, operating s
 | macOS | Install the DMG on Apple silicon and Intel. Check the menu bar, Keychain, system sharing, launch at login, and system prompts. |
 | Windows | Install as a normal user. Confirm a second launch opens the existing window, tray actions can open and quit Vela, and uninstall handles files and data as documented. |
 | Linux | Run the AppImage in the desktop environment you record. Check Secret Service, tray, notifications, and clipboard behavior on X11 and Wayland. |
+| iOS preview | Separately test iPhone and iPad foreground pairing, both transfer directions, permissions and network changes. The simulator preview is not a physical device or a signed install. |
 
 ## Transfer matrix
 
@@ -32,12 +33,16 @@ Record results for each candidate. For each check, note the devices, operating s
 - [ ] On Android, test the lock screen, accepting from a notification, process reclamation, reboot and unlock, and reopening after force-stop.
 - [ ] On macOS, test closing the window, idle sleep, and wake. On Windows/Linux, test tray behavior, launch at login, a second launch, and recovery after sleep.
 
+For each official platform, repeat the critical cancellation, shutdown and retry sequences at least **20 times**. Record the initial and final active jobs, notifications, temporary files and connection counts. For each receive boundary (transport committed, publishing, published before history, and history writing), terminate and restart the process at least **3 times**, and repeat recovery at least **2 times**. No lost confirmed file, overwrite, automatic duplicate send, false success or unresolved resource growth is acceptable.
+
 ## Upgrade and publish
 
-- [ ] Upgrade from the previous public build. Check local identity, pairings, settings, history, and received files.
+- [ ] Pair and transfer in both directions with the previous public build (beta.12 for the first stabilization candidate). Upgrade it in place. Check local identity, pairings, settings, history and received files, including old records without batch IDs and existing path/URI references.
 - [ ] Check that pairing, transfers, and folder operations block installation. Verify rejection of a tampered package and confirm the installed version remains usable after a controlled installation failure.
 - [ ] Review the draft version, notes, assets, results, and fingerprint. Get the maintainer's approval to publish.
 - [ ] After publishing, open the release page and download links. Check that the rolling feeds point to the new version.
+
+The `acceptance-template` command creates `acceptance.json` from the exact candidate's build and asset digests. Each check records device, OS, network, direction, notes and `pass`, `fail` or `not-run`; never count an unexecuted test as passed. Record per-platform lifecycle counts and per-boundary recovery counts. Keep descriptions and evidence free of device IDs, credentials, private paths and personal files because the record becomes a release asset. The approved draft fingerprint includes the record. Rebuilt or replaced assets require fresh matching evidence and approval.
 
 ## User-facing materials
 
