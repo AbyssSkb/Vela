@@ -1478,6 +1478,77 @@ async fn cancelling_receiver_removes_incomplete_file() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[tokio::test]
+async fn cancelling_batch_removes_all_uncommitted_files_but_preserves_existing_files() {
+    use crate::protocol::TransferFileHeader;
+    use sha2::{Digest, Sha256};
+    let a = start_local_test_node(generate_secret()).await.unwrap();
+    let b = start_local_test_node(generate_secret()).await.unwrap();
+    b.replace_trusted_peers(vec![a.id()]).await.unwrap();
+    a.replace_trusted_peers(vec![b.id()]).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let existing = dir.path().join("first.txt");
+    std::fs::write(&existing, b"existing").unwrap();
+    let sender = async {
+        let conn = a
+            .endpoint
+            .connect(b.endpoint.addr(), alpn::TRANSFER)
+            .await
+            .unwrap();
+        let (mut send, mut recv) = conn.open_bi().await.unwrap();
+        let first = b"first";
+        let header = serde_json::to_vec(&RequestHeader {
+            name: String::new(),
+            size: first.len() as u64 + 1024 * 1024,
+            kind: ContentKind::Batch.wire_name().into(),
+            files: vec![
+                TransferFileHeader {
+                    name: "first.txt".into(),
+                    size: first.len() as u64,
+                },
+                TransferFileHeader {
+                    name: "second.bin".into(),
+                    size: 1024 * 1024,
+                },
+            ],
+        })
+        .unwrap();
+        send.write_u32(header.len() as u32).await.unwrap();
+        send.write_all(&header).await.unwrap();
+        assert_eq!(recv.read_u8().await.unwrap(), 1);
+        send.write_all(first).await.unwrap();
+        send.write_all(&Sha256::digest(first)).await.unwrap();
+        send.write_all(&[7; 4096]).await.unwrap();
+        conn.closed().await;
+    };
+    let receiver = async {
+        let offer = b.next_request().await.unwrap();
+        let job = b.new_transfer_job().unwrap();
+        let receive = offer.receive_files(dir.path().to_string_lossy().into_owned(), &job);
+        let cancel = async {
+            while job.progress().done <= 5 {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            job.cancel();
+        };
+        let (result, _) = tokio::join!(receive, cancel);
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .starts_with("[vela:cancelled]"));
+        let remaining = std::fs::read_dir(dir.path()).unwrap().count();
+        assert_eq!(remaining, 1);
+        assert_eq!(std::fs::read(&existing).unwrap(), b"existing");
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        tokio::join!(sender, receiver)
+    })
+    .await
+    .unwrap();
+    a.close().await;
+    b.close().await;
+}
+
 #[test]
 fn rejects_unsafe_filenames() {
     for name in ["", ".", "..", "../secret", "x/y", "x\\y", "a\0b"] {
