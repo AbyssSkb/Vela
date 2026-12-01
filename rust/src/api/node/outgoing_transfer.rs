@@ -1,7 +1,7 @@
 use super::request_io::check_response_end;
 use super::transfer::{
     publish_transfer_path, read_receipt_progress, set_transfer_connection, wait_for_cancellation,
-    with_path_monitor,
+    with_path_monitor, TRANSFER_CONNECT_TIMEOUT, TRANSFER_OFFER_TIMEOUT, TRANSFER_STALL_TIMEOUT,
 };
 use super::transfer_io::send_file_contents_and_checksum;
 use super::validation::valid_file_name;
@@ -34,7 +34,12 @@ impl TransferJob {
                 .cloned()
                 .ok_or_else(|| anyhow!("untrusted device"))?
         };
-        let connection = self.endpoint.connect(target, alpn::TRANSFER).await?;
+        let connection = tokio::time::timeout(
+            TRANSFER_CONNECT_TIMEOUT,
+            self.endpoint.connect(target, alpn::TRANSFER),
+        )
+        .await
+        .context("transfer connection timed out")??;
         {
             let state = self.trust.read().await;
             if !state.is_current(&peer_id, &session) || !session.register(&connection) {
@@ -92,7 +97,9 @@ impl TransferJob {
         *self.progress.lock().unwrap() = (0, size);
         let conn = self.connect_transfer(target).await?;
         set_transfer_connection(&self.transfer, &conn, true)?;
-        let (mut send, mut recv) = conn.open_bi().await?;
+        let (mut send, mut recv) = tokio::time::timeout(TRANSFER_STALL_TIMEOUT, conn.open_bi())
+            .await
+            .context("transfer stream timed out")??;
         let header = serde_json::to_vec(&RequestHeader {
             name,
             size,
@@ -102,9 +109,17 @@ impl TransferJob {
         if header.len() > MAX_HEADER {
             bail!("filename too long")
         }
-        send.write_u32(header.len() as u32).await?;
-        send.write_all(&header).await?;
-        if recv.read_u8().await? != 1 {
+        tokio::time::timeout(TRANSFER_STALL_TIMEOUT, async {
+            send.write_u32(header.len() as u32).await?;
+            send.write_all(&header).await.map_err(anyhow::Error::from)
+        })
+        .await
+        .context("transfer offer send timed out")??;
+        if tokio::time::timeout(TRANSFER_OFFER_TIMEOUT, recv.read_u8())
+            .await
+            .context("transfer offer timed out")??
+            != 1
+        {
             check_response_end(&mut recv).await?;
             return Err(FailureCode::Declined.error("transfer declined"));
         }
@@ -177,7 +192,9 @@ impl TransferJob {
         *self.progress.lock().unwrap() = (0, total);
         let conn = self.connect_transfer(target).await?;
         set_transfer_connection(&self.transfer, &conn, true)?;
-        let (mut send, mut recv) = conn.open_bi().await?;
+        let (mut send, mut recv) = tokio::time::timeout(TRANSFER_STALL_TIMEOUT, conn.open_bi())
+            .await
+            .context("transfer stream timed out")??;
         let header = serde_json::to_vec(&RequestHeader {
             name: String::new(),
             size: total,
@@ -187,9 +204,17 @@ impl TransferJob {
         if header.len() > MAX_HEADER {
             bail!("filenames too long")
         }
-        send.write_u32(header.len() as u32).await?;
-        send.write_all(&header).await?;
-        if recv.read_u8().await? != 1 {
+        tokio::time::timeout(TRANSFER_STALL_TIMEOUT, async {
+            send.write_u32(header.len() as u32).await?;
+            send.write_all(&header).await.map_err(anyhow::Error::from)
+        })
+        .await
+        .context("transfer offer send timed out")??;
+        if tokio::time::timeout(TRANSFER_OFFER_TIMEOUT, recv.read_u8())
+            .await
+            .context("transfer offer timed out")??
+            != 1
+        {
             check_response_end(&mut recv).await?;
             return Err(FailureCode::Declined.error("transfer declined"));
         }

@@ -1,15 +1,20 @@
 use super::request_io::check_response_end;
 use super::{TransferJob, TransferProgress, TransferState, VelaNode};
 use crate::failure_code::FailureCode;
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use flutter_rust_bridge::frb;
 use std::future::Future;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Mutex as StdMutex,
 };
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::watch;
+
+pub(super) const TRANSFER_STALL_TIMEOUT: Duration = Duration::from_secs(120);
+pub(super) const TRANSFER_OFFER_TIMEOUT: Duration = Duration::from_secs(300);
+pub(super) const TRANSFER_CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(super) fn selected_path(conn: &iroh::endpoint::Connection) -> &'static str {
     for path in conn.paths().iter() {
@@ -85,14 +90,32 @@ pub(super) async fn read_receipt_progress(
     progress: &StdMutex<(u64, u64)>,
     total: u64,
 ) -> Result<()> {
+    read_receipt_progress_with_timeout(recv, progress, total, TRANSFER_STALL_TIMEOUT).await
+}
+
+pub(super) async fn read_receipt_progress_with_timeout(
+    recv: &mut iroh::endpoint::RecvStream,
+    progress: &StdMutex<(u64, u64)>,
+    total: u64,
+    timeout: Duration,
+) -> Result<()> {
     let mut previous = 0;
+    let mut deadline = tokio::time::Instant::now() + timeout;
     loop {
-        match recv.read_u8().await? {
+        match tokio::time::timeout_at(deadline, recv.read_u8())
+            .await
+            .context("receipt progress timed out")??
+        {
             1 => return check_response_end(recv).await,
             2 => {
-                let done = recv.read_u64().await?;
+                let done = tokio::time::timeout_at(deadline, recv.read_u64())
+                    .await
+                    .context("receipt progress frame timed out")??;
                 if done < previous || done > total {
                     bail!("invalid receive progress")
+                }
+                if done > previous {
+                    deadline = tokio::time::Instant::now() + timeout;
                 }
                 previous = done;
                 *progress.lock().unwrap() = (done.min(total.saturating_sub(1)), total);
@@ -110,8 +133,12 @@ pub(super) async fn report_receipt_progress(
     if done.saturating_sub(last.0) >= 512 * 1024
         || last.1.elapsed() >= std::time::Duration::from_millis(300)
     {
-        send.write_u8(2).await?;
-        send.write_u64(done).await?;
+        tokio::time::timeout(TRANSFER_STALL_TIMEOUT, async {
+            send.write_u8(2).await?;
+            send.write_u64(done).await
+        })
+        .await
+        .context("receipt progress send timed out")??;
         *last = (done, tokio::time::Instant::now());
     }
     Ok(())

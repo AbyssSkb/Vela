@@ -1389,6 +1389,57 @@ async fn complete_transfer_receipt_survives_delayed_fin() {
     a.close().await;
     b.close().await;
 }
+
+#[tokio::test]
+async fn receipt_progress_expires_without_advancing_or_after_partial_frame() {
+    const TEST_ALPN: &[u8] = b"vela/test-receipt-stall";
+    let a = Endpoint::builder(presets::N0DisableRelay)
+        .bind()
+        .await
+        .unwrap();
+    let b = Endpoint::builder(presets::N0DisableRelay)
+        .alpns(vec![TEST_ALPN.to_vec()])
+        .bind()
+        .await
+        .unwrap();
+    let (conn_a, conn_b) = tokio::join!(a.connect(b.addr(), TEST_ALPN), async {
+        b.accept().await.unwrap().await
+    });
+    let conn_a = conn_a.unwrap();
+    let conn_b = conn_b.unwrap();
+    for partial_frame in [false, true] {
+        let mut send = conn_a.open_uni().await.unwrap();
+        send.write_u8(2).await.unwrap();
+        send.write_u64(3).await.unwrap();
+        send.write_u8(2).await.unwrap();
+        if !partial_frame {
+            send.write_u64(3).await.unwrap();
+        }
+        let mut recv = conn_b.accept_uni().await.unwrap();
+        let progress = StdMutex::new((0, 8));
+        let error = super::transfer::read_receipt_progress_with_timeout(
+            &mut recv,
+            &progress,
+            8,
+            std::time::Duration::from_millis(200),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(*progress.lock().unwrap(), (3, 8));
+        assert_eq!(
+            error.to_string(),
+            if partial_frame {
+                "receipt progress frame timed out"
+            } else {
+                "receipt progress timed out"
+            }
+        );
+        drop(send);
+    }
+    a.close().await;
+    b.close().await;
+}
+
 #[tokio::test]
 async fn cancel_while_waiting_for_acceptance_closes_offer() {
     use super::*;

@@ -1,4 +1,5 @@
 use super::transfer::report_receipt_progress;
+use super::transfer::TRANSFER_STALL_TIMEOUT;
 use crate::failure_code::FailureCode;
 use anyhow::Context;
 use anyhow::{anyhow, bail, Result};
@@ -21,14 +22,18 @@ pub(super) async fn send_file_contents_and_checksum(
         if n == 0 {
             bail!("file changed while sending")
         }
-        send.write_all(&buf[..n]).await?;
+        tokio::time::timeout(TRANSFER_STALL_TIMEOUT, send.write_all(&buf[..n]))
+            .await
+            .context("file send stalled")??;
         hash.update(&buf[..n]);
         remaining -= n as u64;
     }
     if file.metadata().await?.len() != size {
         bail!("file changed while sending")
     }
-    send.write_all(&hash.finalize()).await?;
+    tokio::time::timeout(TRANSFER_STALL_TIMEOUT, send.write_all(&hash.finalize()))
+        .await
+        .context("checksum send stalled")??;
     Ok(())
 }
 
@@ -45,9 +50,9 @@ pub(super) async fn receive_file_contents_and_checksum(
     let mut hash = Sha256::new();
     while remaining > 0 {
         let cap = remaining.min(buf.len() as u64) as usize;
-        let n = recv
-            .read(&mut buf[..cap])
-            .await?
+        let n = tokio::time::timeout(TRANSFER_STALL_TIMEOUT, recv.read(&mut buf[..cap]))
+            .await
+            .context("file receive stalled")??
             .ok_or_else(|| anyhow!("transfer interrupted"))?;
         file.write_all(&buf[..n]).await?;
         hash.update(&buf[..n]);
@@ -60,7 +65,9 @@ pub(super) async fn receive_file_contents_and_checksum(
         report_receipt_progress(send, done, last_report).await?;
     }
     let mut expected = [0u8; 32];
-    recv.read_exact(&mut expected).await?;
+    tokio::time::timeout(TRANSFER_STALL_TIMEOUT, recv.read_exact(&mut expected))
+        .await
+        .context("checksum receive stalled")??;
     if hash.finalize().as_slice() != expected {
         bail!("file checksum mismatch")
     }
