@@ -38,6 +38,7 @@ const MAX_ENTRIES: usize = 10_000;
 const MAX_DEPTH: usize = 64;
 const MAX_PATH: usize = 4096;
 const MAX_BYTES: u64 = 16 * 1024 * 1024 * 1024;
+const MAX_CENTRAL_DIRECTORY_BYTES: u64 = 16 * 1024 * 1024;
 const SUFFIX: &str = ".vela-folder.zip";
 
 pub struct FolderArchiveJob {
@@ -288,6 +289,15 @@ fn add_tree(
 }
 
 fn pack_folder(source: &Path, output_dir: &Path, cancelled: &AtomicBool) -> Result<String> {
+    pack_folder_with_directory_limit(source, output_dir, cancelled, MAX_CENTRAL_DIRECTORY_BYTES)
+}
+
+fn pack_folder_with_directory_limit(
+    source: &Path,
+    output_dir: &Path,
+    cancelled: &AtomicBool,
+    directory_limit: u64,
+) -> Result<String> {
     check_cancel(cancelled)?;
     if output_dir
         .canonicalize()?
@@ -327,6 +337,8 @@ fn pack_folder(source: &Path, output_dir: &Path, cancelled: &AtomicBool) -> Resu
         )?;
         zip.finish()?;
     }
+    // A successfully packed archive must satisfy the reader's metadata limits.
+    preflight_zip(temp.as_file_mut(), directory_limit)?;
     check_cancel(cancelled)?;
     for i in 0..10_000 {
         let name = if i == 0 {
@@ -483,7 +495,7 @@ impl Seek for ZipReader {
     }
 }
 
-fn preflight_zip(file: &mut File) -> Result<Vec<u64>> {
+fn preflight_zip(file: &mut File, directory_limit: u64) -> Result<Vec<u64>> {
     let len = file.metadata()?.len();
     let tail_len = len.min(65_557) as usize;
     let mut tail = vec![0u8; tail_len];
@@ -548,7 +560,7 @@ fn preflight_zip(file: &mut File) -> Result<Vec<u64>> {
     }
     if count == 0
         || count > MAX_ENTRIES as u64
-        || size > 16 * 1024 * 1024
+        || size > directory_limit
         || offset.checked_add(size) != Some(directory_end)
     {
         bail!("ZIP directory limit exceeded")
@@ -587,7 +599,7 @@ fn preflight_zip(file: &mut File) -> Result<Vec<u64>> {
 fn restore_folder(archive: &Path, output_dir: &Path, cancelled: &AtomicBool) -> Result<String> {
     check_cancel(cancelled)?;
     let mut input = open_nofollow(None, archive, false)?;
-    let masked_end_records = preflight_zip(&mut input)?;
+    let masked_end_records = preflight_zip(&mut input, MAX_CENTRAL_DIRECTORY_BYTES)?;
     let mask = Arc::new(AtomicBool::new(true));
     let reader = ZipReader {
         file: input,
