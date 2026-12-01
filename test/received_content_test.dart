@@ -430,6 +430,14 @@ void main() {
           case 'failure':
             effects.restored.gate!.completeError(StateError('restore failed'));
           case 'cancel':
+            await tester.pump();
+            await waitForHome(
+              tester,
+              () => find
+                  .byKey(const ValueKey('cancel-transfer'))
+                  .evaluate()
+                  .isNotEmpty,
+            );
             await tester.tap(find.byKey(const ValueKey('cancel-transfer')));
         }
         await waitForHome(tester, () => !home.contentOperationActive);

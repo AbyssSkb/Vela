@@ -864,7 +864,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }) {
     final id = notificationTransferId;
     notificationTransferId = null;
-    if (!Platform.isAndroid) return;
+    if (!Platform.isAndroid || !mounted) return;
     unawaited(
       backgroundChannel
           .invokeMethod<void>(
@@ -2468,6 +2468,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     String? stagedFolder;
     var preparing = true;
     String? preparationResult;
+    final translations = t;
     try {
       setState(() {
         contentOperationActive = true;
@@ -2494,7 +2495,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       final job = await newFolderArchiveJob();
       folderJob = job;
       if (!mounted || shuttingDown || cancelling) {
-        preparationResult = cancelling ? t.transferCancelled : null;
+        preparationResult = cancelling ? translations.transferCancelled : null;
         await job.cancel();
         if (mounted && cancelling) _message(t.transferCancelled);
         return;
@@ -2533,8 +2534,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     } catch (e) {
       debugPrint('Could not prepare folder: $e');
       preparationResult = cancelling
-          ? t.transferCancelled
-          : t.folderPrepareFailed;
+          ? translations.transferCancelled
+          : translations.folderPrepareFailed;
       if (mounted) {
         _message(
           cancelling ? t.transferCancelled : t.folderPrepareFailed,
@@ -2605,6 +2606,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     Directory? restoredTemp;
     String? restorationResult;
     var restoredSuccessfully = false;
+    final translations = t;
     try {
       setState(() {
         contentOperationActive = true;
@@ -2637,7 +2639,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       final job = await newFolderArchiveJob();
       folderJob = job;
       if (!mounted || shuttingDown || cancelling) {
-        restorationResult = cancelling ? t.transferCancelled : null;
+        restorationResult = cancelling ? translations.transferCancelled : null;
         await job.cancel();
         if (mounted && cancelling) _message(t.transferCancelled);
         return;
@@ -2654,7 +2656,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             )
           : restored;
       if (path == null) throw StateError('Could not save folder');
-      restorationResult = t.folderRestored;
+      restorationResult = translations.folderRestored;
       restoredSuccessfully = true;
       if (mounted) {
         _message(
@@ -2667,8 +2669,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     } catch (e) {
       debugPrint('Could not restore folder: $e');
       restorationResult = cancelling
-          ? t.transferCancelled
-          : t.folderRestoreFailed;
+          ? translations.transferCancelled
+          : translations.folderRestoreFailed;
       if (mounted) {
         _message(
           cancelling ? t.transferCancelled : t.folderRestoreFailed,
