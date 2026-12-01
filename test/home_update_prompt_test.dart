@@ -37,7 +37,10 @@ void main() {
             );
             final dynamic home = tester.state(find.byType(HomePage));
             final updates = home.updates as AppUpdateController;
-            await waitForHome(tester, () => home.node != null && !updates.busy);
+            await waitForHome(
+              tester,
+              () => home.node != null && home.prefs != null && !updates.busy,
+            );
 
             if (background) {
               tester.binding.handleAppLifecycleStateChanged(
