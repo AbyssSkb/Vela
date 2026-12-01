@@ -23,6 +23,7 @@ class VelaApplication : Application() {
         private set
     private var activity: WeakReference<MainActivity>? = null
     val channels by lazy { AppChannels(this) }
+    internal val activityRequests = ActivityRequests()
     val currentActivity: MainActivity? get() = activity?.get()
 
     fun getOrCreateEngine(): FlutterEngine {
