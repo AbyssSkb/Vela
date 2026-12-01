@@ -92,12 +92,14 @@ Future<ReceivedContent> copyAndRecordReceivedContent({
 
   var historySaved = true;
   try {
-    for (final file in files) {
-      await history.add(
+    final peer = senderName();
+    final time = DateTime.now();
+    await history.addAll([
+      for (final file in files)
         TransferRecord(
           name: kind.isFile ? file.name : contentName,
-          peer: senderName(),
-          time: DateTime.now(),
+          peer: peer,
+          time: time,
           kind: kind.historyKind(offeredName),
           received: true,
           fileReference: file.reference,
@@ -105,8 +107,7 @@ Future<ReceivedContent> copyAndRecordReceivedContent({
           preview: preview,
           batchId: batchId,
         ),
-      );
-    }
+    ]);
   } catch (error) {
     historySaved = false;
     debugPrint('Could not save history: $error');

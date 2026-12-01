@@ -75,11 +75,13 @@ void main() {
         expect(platform.writes, 1);
         store.load(prefs);
         expect(store.records, same(notifier));
-        expect(notifications, 2);
+        expect(notifier.value.map((item) => item.name), ['legacy']);
+        expect(notifications, 0);
         platform.release.complete();
         await firstResult;
         await second;
         expect(platform.writes, 2);
+        expect(notifications, failFirst ? 1 : 2);
         final persisted = await platform.getAll();
         final loaded = TransferRecord.decode(
           persisted['flutter.history_test'] as String,
@@ -95,6 +97,42 @@ void main() {
       },
     );
   }
+
+  test(
+    'failed batch write publishes no partial history and retries together',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final platform = ControlledPreferences()..failFirst = true;
+      SharedPreferencesStorePlatform.instance = platform;
+      final store = TransferHistoryStore('test')..load(prefs);
+
+      await expectLater(
+        store.addAll([record('a'), record('b'), record('c')]),
+        throwsStateError,
+      );
+      expect(store.records.value, isEmpty);
+      expect(platform.writes, 1);
+      expect((await platform.getAll())['flutter.history_test'], isNull);
+
+      await store.add(record('d'));
+      expect(platform.writes, 2);
+      expect(store.records.value.map((item) => item.name), [
+        'd',
+        'c',
+        'b',
+        'a',
+      ]);
+      final stored =
+          (await platform.getAll())['flutter.history_test'] as String;
+      expect(TransferRecord.decode(stored).map((item) => item.name), [
+        'd',
+        'c',
+        'b',
+        'a',
+      ]);
+    },
+  );
 
   test(
     'partially failed deletion keeps the failed record and saves the rest',
