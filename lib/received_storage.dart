@@ -120,7 +120,7 @@ class ReceivedStorage {
           publishFromStaging: false,
         );
       } catch (e) {
-        debugPrint('Save location unavailable: $e');
+        debugPrint('Save location unavailable: ${e.runtimeType}');
         return (
           path: privateDir.path,
           privateFallback: true,
@@ -189,6 +189,7 @@ class ReceivedStorage {
     required bool Function() isCancelled,
     Future<void> Function(List<SavedReceivedFile>)? beforePublishCleanup,
     Future<void> Function()? beforeCancelCleanup,
+    VoidCallback? onCleanupFailed,
   }) async {
     final local = await Future.wait(
       paths.map((path) async {
@@ -204,7 +205,7 @@ class ReceivedStorage {
 
     if (isCancelled()) {
       await beforeCancelCleanup?.call();
-      await _deleteStagedFiles(paths);
+      await _deleteStagedFiles(paths, onCleanupFailed);
       throw PlatformException(code: 'cancelled');
     }
     List<SavedReceivedFile> saved;
@@ -223,10 +224,10 @@ class ReceivedStorage {
     } catch (error) {
       if (error is PlatformException && error.code == 'cancelled') {
         await beforeCancelCleanup?.call();
-        await _deleteStagedFiles(paths);
+        await _deleteStagedFiles(paths, onCleanupFailed);
         rethrow;
       }
-      debugPrint('Could not save to selected location: $error');
+      debugPrint('Could not save to selected location: ${error.runtimeType}');
       return (files: local, savedPrivately: true);
     }
     try {
@@ -235,16 +236,20 @@ class ReceivedStorage {
       debugPrint('Could not record published references: ${error.runtimeType}');
       return (files: local, savedPrivately: true);
     }
-    await _deleteStagedFiles(paths);
+    await _deleteStagedFiles(paths, onCleanupFailed);
     return (files: saved, savedPrivately: false);
   }
 
-  Future<void> _deleteStagedFiles(List<String> paths) async {
+  Future<void> _deleteStagedFiles(
+    List<String> paths,
+    VoidCallback? onCleanupFailed,
+  ) async {
     for (final path in paths) {
       try {
         await File(path).delete();
       } on FileSystemException catch (error) {
-        debugPrint('Could not remove temporary file: $error');
+        onCleanupFailed?.call();
+        debugPrint('Could not remove temporary file: ${error.runtimeType}');
       }
     }
   }

@@ -295,7 +295,7 @@ class PresenceController extends ChangeNotifier {
                   : state,
             );
           } catch (e) {
-            debugPrint('Could not save device information: $e');
+            debugPrint('Could not save device information: ${e.runtimeType}');
             if (current() && canPersistInfo()) {
               _pendingInfo.putIfAbsent(id, () => next);
               _infoRetries[id] = Timer(const Duration(seconds: 1), () {
@@ -421,7 +421,7 @@ class PresenceController extends ChangeNotifier {
       }
     } catch (e) {
       if (_alive && identical(_node, source)) {
-        debugPrint('Could not read device status: $e');
+        debugPrint('Could not read device status: ${e.runtimeType}');
         _scheduleSnapshotRead(source, const Duration(milliseconds: 250));
       }
     }
@@ -454,7 +454,7 @@ class PresenceController extends ChangeNotifier {
         _applySnapshot(source, snapshot);
       } catch (e) {
         if (!_alive || !identical(_node, source)) return;
-        debugPrint('Device status stream failed: $e');
+        debugPrint('Device status stream failed: ${e.runtimeType}');
         revision = BigInt.zero;
         await Future<void>.delayed(const Duration(seconds: 1));
       }
@@ -501,7 +501,7 @@ class PresenceController extends ChangeNotifier {
             }
           })
           .catchError((Object e) {
-            debugPrint('Could not update device monitoring: $e');
+            debugPrint('Could not update device monitoring: ${e.runtimeType}');
             if (_alive && source != null && identical(_node, source)) {
               _monitoringRetry = Timer(
                 const Duration(seconds: 1),

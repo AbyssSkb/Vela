@@ -98,7 +98,7 @@ fn push_for_generation(event: DiagnosticEvent, generation: Option<u64>) {
     if !accepts(&value, generation) {
         return;
     }
-    log::warn!("vela_diag ts_ms={} mono_ms={} kind={} trace={} attempt={} elapsed_ms={} rtt_ms={} ping_failures={} relays_before={} relays_after={} details={}", event.timestamp_ms, event.monotonic_ms, event.kind, event.trace, event.attempt, event.elapsed_ms, event.rtt_ms, event.ping_failures, event.relays_before, event.relays_after, event.details);
+    log::warn!("vela_diag ts_ms={} mono_ms={} kind={} trace={} attempt={} elapsed_ms={} rtt_ms={} ping_failures={} relays_before={} relays_after={}", event.timestamp_ms, event.monotonic_ms, event.kind, event.trace, event.attempt, event.elapsed_ms, event.rtt_ms, event.ping_failures, event.relays_before, event.relays_after);
     append(&mut value.events, event);
 }
 

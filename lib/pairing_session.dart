@@ -113,7 +113,7 @@ class PairingSessions {
     try {
       cancelOutgoing(id);
     } catch (e) {
-      debugPrint('Could not cancel pairing: $e');
+      debugPrint('Could not cancel pairing: ${e.runtimeType}');
     }
   }
 
@@ -151,7 +151,7 @@ class PairingSessions {
             devices.forgetPairingRevision(id);
           }
         } catch (e) {
-          debugPrint('Could not finish pairing: $e');
+          debugPrint('Could not finish pairing: ${e.runtimeType}');
           if (identical(devices, currentDevices())) {
             Timer(
               const Duration(seconds: 1),
@@ -191,7 +191,7 @@ class PairingSessions {
         try {
           attempt.handle?.cancel();
         } catch (e) {
-          debugPrint('Could not cancel pairing: $e');
+          debugPrint('Could not cancel pairing: ${e.runtimeType}');
         }
       }
       if (reply != null) {
@@ -286,7 +286,7 @@ class PairingSessions {
       }
       return true;
     } catch (e) {
-      debugPrint('Could not process pairing request: $e');
+      debugPrint('Could not process pairing request: ${e.runtimeType}');
       return false;
     }
   }

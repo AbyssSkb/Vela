@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'diagnostic_journal.dart';
 import 'l10n/generated/app_localizations.dart';
 import 'notice.dart';
 import 'page_layout.dart';
@@ -73,6 +74,61 @@ List<(int, DateTime, String)> describeConnectionEvents(
   return result;
 }
 
+List<String> safeConnectionReport(List<DiagnosticEvent> events) {
+  const phases = {
+    'network_changed',
+    'system_wake',
+    'dial_start',
+    'dial_setup_done',
+    'dial_connected',
+    'dial_failed',
+    'dial_network_changed',
+    'dial_timeout',
+    'dial_inactive',
+    'first_pong',
+    'first_pong_inbound',
+    'first_ping_inbound_queued',
+    'first_ping_inbound_failed',
+    'first_ping_queued',
+    'first_ping_failed',
+    'session_expired',
+    'session_inactive',
+    'session_closed',
+    'session_revoked',
+    'session_replaced',
+    'session_proof_expired',
+    'session_unproven',
+    'backup_expired',
+    'backup_closed',
+    'backup_inactive',
+    'backup_revoked',
+    'backup_superseded',
+    'backup_stale',
+    'path_ip',
+    'path_relay',
+    'path_unknown',
+    'home_relay_snapshot',
+  };
+  return [
+    for (final event in events)
+      if (phases.contains(event.kind))
+        jsonEncode({
+          'time': DateTime.fromMillisecondsSinceEpoch(
+            event.timestampMs.toInt(),
+            isUtc: true,
+          ).toIso8601String(),
+          'phase': event.kind,
+          'trace': event.trace.toString(),
+          'attempt': event.attempt.toString(),
+          'elapsedMs': event.elapsedMs.toString(),
+          'rttMs': event.rttMs.toString(),
+          'pingFailures': event.pingFailures.toString(),
+          'relaysBefore': event.relaysBefore,
+          'relaysAfter': event.relaysAfter,
+        }),
+  ];
+}
+
 class DiagnosticsSnapshot {
   const DiagnosticsSnapshot({
     required this.nodeReady,
@@ -82,6 +138,7 @@ class DiagnosticsSnapshot {
     required this.readyRelayCount,
     required this.events,
     this.unreachableDeviceNames = const [],
+    this.reportEvents = const [],
   });
 
   final bool nodeReady;
@@ -91,20 +148,34 @@ class DiagnosticsSnapshot {
   final int? readyRelayCount;
   final List<String> events;
   final List<String> unreachableDeviceNames;
+  // Live UI labels can name paired devices. The exported report cannot.
+  final List<String> reportEvents;
 
-  String report(bool chinese) {
+  String report(bool chinese, {DiagnosticJournalSnapshot? journal}) {
     final node = nodeReady
         ? (chinese ? '就绪' : 'Ready')
         : (chinese ? '未就绪' : 'Not ready');
     final relay = '${readyRelayCount ?? '—'} / $relayCount';
     return [
       'Vela ${chinese ? '诊断' : 'diagnostics'}',
+      '${chinese ? '平台' : 'Platform'}: ${Platform.operatingSystem}',
       '${chinese ? '节点' : 'Node'}: $node',
       '${chinese ? '在线设备' : 'Reachable devices'}: $reachableCount / $peerCount',
       '${chinese ? '就绪中继' : 'Ready relays'}: $relay',
       '',
       '${chinese ? '近期事件' : 'Recent events'}:',
-      ...events,
+      ...reportEvents,
+      if (journal != null) ...[
+        '',
+        '${chinese ? '本地诊断记录（最多 128 KiB）' : 'Local diagnostic journal (up to 128 KiB)'}:',
+        ...journal.lines,
+        if (journal.unavailable)
+          chinese
+              ? '本地诊断记录部分不可用'
+              : 'Local diagnostic journal is partly unavailable',
+        if (journal.dropped > 0)
+          '${chinese ? '未能记录的事件' : 'Events not recorded'}: ${journal.dropped}',
+      ],
     ].join('\n');
   }
 }
@@ -119,6 +190,7 @@ class DiagnosticsPage extends StatefulWidget {
     this.retryStartup,
     this.refreshDevices,
     this.openGuide,
+    this.loadJournal,
   });
 
   final Future<DiagnosticsSnapshot> Function() load;
@@ -127,6 +199,7 @@ class DiagnosticsPage extends StatefulWidget {
   final Future<void> Function(bool) setEnabled;
   final Future<void> Function()? retryStartup, refreshDevices;
   final VoidCallback? openGuide;
+  final Future<DiagnosticJournalSnapshot> Function()? loadJournal;
 
   @override
   State<DiagnosticsPage> createState() => _DiagnosticsPageState();
@@ -269,7 +342,11 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
     final current = snapshot;
     if (current == null) return;
     try {
-      await Clipboard.setData(ClipboardData(text: current.report(chinese)));
+      final journal = await widget.loadJournal?.call();
+      if (!mounted) return;
+      await Clipboard.setData(
+        ClipboardData(text: current.report(chinese, journal: journal)),
+      );
       if (mounted) {
         showNotice(context, text('已复制', 'Copied'), kind: NoticeKind.success);
       }
@@ -378,7 +455,7 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
                         ],
                       ),
                     ),
-                    if (current.events.isNotEmpty)
+                    if (current.events.isNotEmpty || widget.loadJournal != null)
                       PopupMenuItem<void>(
                         key: const ValueKey('diagnostics-clear'),
                         enabled: !clearing,

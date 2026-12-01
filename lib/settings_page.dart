@@ -166,7 +166,7 @@ class _SettingsPageState extends State<SettingsPage>
       status = await setting.readStatus();
       enabled = status['enabled'] as bool? ?? enabled;
     } catch (error) {
-      debugPrint('Could not read background status: $error');
+      debugPrint('Could not read background status: ${error.runtimeType}');
     }
     if (mounted) {
       setState(() {
@@ -282,7 +282,7 @@ class _SettingsPageState extends State<SettingsPage>
       }
       await _loadSaveLocation();
     } catch (e) {
-      debugPrint('Could not change save location: $e');
+      debugPrint('Could not change save location: ${e.runtimeType}');
       if (mounted) {
         showNotice(context, t.saveLocationUnavailable, kind: NoticeKind.error);
       }

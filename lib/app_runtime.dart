@@ -231,14 +231,16 @@ class AppRuntime {
       } catch (error) {
         startupCleanupComplete = false;
         _retiringNode = openingNode;
-        debugPrint('Could not close starting node: $error');
+        recordDiagnostic('startupCleanupFailed');
+        debugPrint('Could not close starting node: ${error.runtimeType}');
       }
       try {
         await openingStore?.close();
       } catch (error) {
         startupCleanupComplete = false;
         _retiringStore = openingStore;
-        debugPrint('Could not close starting store: $error');
+        recordDiagnostic('startupCleanupFailed');
+        debugPrint('Could not close starting store: ${error.runtimeType}');
       }
     }
   }
