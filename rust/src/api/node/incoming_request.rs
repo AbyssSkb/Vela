@@ -298,8 +298,12 @@ async fn remove_incomplete_file(path: &Path) {
 }
 
 async fn acknowledge_saved_files(send: &mut SendStream) -> Result<()> {
-    send.write_u8(1).await?;
-    send.finish()?;
-    let _ = send.stopped().await?;
-    Ok(())
+    tokio::time::timeout(super::transfer::TRANSFER_STALL_TIMEOUT, async {
+        send.write_u8(1).await?;
+        send.finish()?;
+        let _ = send.stopped().await?;
+        Ok::<(), anyhow::Error>(())
+    })
+    .await
+    .context("receipt acknowledgment timed out")?
 }
