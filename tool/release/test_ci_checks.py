@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ci_checks import ALL_CHECKS, changed_checks, select_checks
+from ci_checks import ALL_CHECKS, changed_checks, changed_ios_preview, select_checks, select_ios_preview
 
 
 class CiChecksTests(unittest.TestCase):
@@ -52,6 +52,25 @@ class CiChecksTests(unittest.TestCase):
     def test_missing_base_runs_full_ci(self, _):
         self.assertEqual(changed_checks('missing'), ALL_CHECKS)
 
+    def test_ios_preview_includes_shared_runtime_and_dependencies(self):
+        for path in ('lib/main.dart', 'lib/l10n/app_en.arb', 'assets/icon.png',
+                     'rust/src/api/node.rs', 'rust/Cargo.lock', 'rust_builder/cargokit/build.sh',
+                     'pubspec.yaml', 'pubspec.lock', 'flutter_rust_bridge.yaml',
+                     'integration_test/ios_startup_test.dart', 'ios/Runner/AppDelegate.swift',
+                     '.github/workflows/ios-preview.yml'):
+            with self.subTest(path=path):
+                self.assertTrue(select_ios_preview([path]))
+        for path in ('docs/guide.md', 'README.md', 'android/app/MainActivity.kt',
+                     'linux/runner/my_application.cc', 'test/transfer_history_test.dart',
+                     'tool/release/publication.py'):
+            with self.subTest(path=path):
+                self.assertFalse(select_ios_preview([path]))
+        self.assertTrue(select_ios_preview(['docs/guide.md', 'rust/src/lib.rs']))
+
+    @patch('ci_checks.subprocess.check_output', side_effect=subprocess.CalledProcessError(128, 'git'))
+    def test_missing_base_runs_ios_preview(self, _):
+        self.assertTrue(changed_ios_preview('missing'))
+
     def test_real_git_comparison_covers_multiple_commits_deletions_and_renames(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -87,6 +106,14 @@ class CiChecksTests(unittest.TestCase):
                            check=True, capture_output=True)
             self.assertEqual(dict(line.split('=') for line in output.read_text().splitlines()),
                              {name: 'true' for name in ALL_CHECKS})
+
+    def test_ios_preview_cli_manual_run_selects_simulator(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'output'
+            script = Path(__file__).with_name('ci_checks.py')
+            subprocess.run(['python3', str(script), '--full', '--ios-preview',
+                            '--github-output', str(output)], check=True, capture_output=True)
+            self.assertEqual(output.read_text(), 'ios=true\n')
 
 
 if __name__ == '__main__':
