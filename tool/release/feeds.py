@@ -11,15 +11,17 @@ import tempfile
 
 from version import read_version
 
+ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
+
+
 def public_key(key: Path) -> str:
     der = subprocess.check_output(
         ["openssl", "pkey", "-in", str(key), "-pubout", "-outform", "DER"],
         stderr=subprocess.DEVNULL,
     )
-    prefix = bytes.fromhex("302a300506032b6570032100")
-    if len(der) != 44 or not der.startswith(prefix):
+    if len(der) != 44 or not der.startswith(ED25519_SPKI_PREFIX):
         raise ValueError("UPDATE_PRIVATE_KEY_PEM must be an Ed25519 PKCS8 PEM key")
-    return base64.b64encode(der[len(prefix):]).decode("ascii")
+    return base64.b64encode(der[len(ED25519_SPKI_PREFIX):]).decode("ascii")
 
 
 def sign_file(key: Path, source: Path) -> str:
@@ -39,6 +41,57 @@ def signed_json(key: Path, payload: dict) -> dict:
         path.write_bytes(encoded)
         signature = sign_file(key, path)
     return {"payload": base64.b64encode(encoded).decode("ascii"), "signature": signature}
+
+def verify_file_signature(path: Path, pinned_key: str, signature: bytes) -> None:
+    key = base64.b64decode(pinned_key, validate=True)
+    if len(key) != 32 or len(signature) != 64:
+        raise ValueError("invalid Ed25519 key or signature size")
+    with tempfile.TemporaryDirectory(prefix="vela-verify-") as directory:
+        root = Path(directory)
+        (root / "pub.der").write_bytes(ED25519_SPKI_PREFIX + key)
+        (root / "signature").write_bytes(signature)
+        result = subprocess.run(
+            ["openssl", "pkeyutl", "-verify", "-rawin", "-pubin",
+             "-keyform", "DER", "-inkey", str(root / "pub.der"),
+             "-in", str(path), "-sigfile", str(root / "signature")],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        if result.returncode:
+            raise ValueError("signature verification failed")
+
+
+def verify_manifest(path: Path, pinned_key: str, expected: dict) -> bytes | None:
+    if path.stat().st_size > 64 * 1024:
+        raise ValueError(f"Update manifest is too large: {path.name}")
+    try:
+        envelope = json.loads(path.read_bytes())
+        if not isinstance(envelope, dict) or set(envelope) != {"payload", "signature"}:
+            raise ValueError("invalid envelope")
+        payload = base64.b64decode(envelope["payload"], validate=True)
+        signature = base64.b64decode(envelope["signature"], validate=True)
+        if len(payload) > 48 * 1024:
+            raise ValueError("invalid payload size")
+        with tempfile.TemporaryDirectory(prefix="vela-manifest-") as directory:
+            source = Path(directory) / "payload"
+            source.write_bytes(payload)
+            verify_file_signature(source, pinned_key, signature)
+        document = json.loads(payload)
+        if not isinstance(document, dict):
+            raise ValueError("invalid payload")
+        archive_signature = None
+        if expected["platform"] == "macos":
+            value = document.pop("edSignature", None)
+            if not isinstance(value, str):
+                raise ValueError("missing archive signature")
+            archive_signature = base64.b64decode(value, validate=True)
+            if len(archive_signature) != 64:
+                raise ValueError("invalid archive signature")
+        if (document != expected or type(document.get("build")) is not int or
+                type(document.get("size")) is not int):
+            raise ValueError("payload does not match the versioned asset")
+        return archive_signature
+    except (TypeError, ValueError, KeyError) as error:
+        raise ValueError(f"Invalid update manifest {path.name}: {error}") from error
 
 
 def required_artifacts(version: str) -> dict:

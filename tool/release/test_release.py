@@ -9,7 +9,7 @@ import tempfile
 from textwrap import dedent
 import unittest
 
-from feeds import generate, public_key, required_artifacts
+from feeds import generate, public_key, required_artifacts, signed_json
 from android_signing import RELEASE_CERT_SHA256, configure, verify_release_signer
 from macos_entitlements import validate as validate_macos_entitlements
 from version import precedence, read_version
@@ -75,13 +75,28 @@ class ReleaseTests(unittest.TestCase):
         mutations = [command[:3] for command in commands if command[1] in ('create', 'edit', 'upload')]
         self.assertEqual(mutations, [['release', 'upload', 'updates']])
 
+    def test_review_verifies_assets_without_publishing(self):
+        result, commands = self.run_publication(publish=True, verify_only=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Verified all update manifests', result.stdout)
+        self.assertFalse(any(command[1] in ('create', 'edit', 'upload') for command in commands))
+
     def test_publish_rejects_missing_approval_or_changes_to_reviewed_draft(self):
         for change in ('no approval', 'changed notes', 'missing asset', 'bad checksum',
-                       'changed download', 'moved tag'):
+                       'changed download', 'moved tag', 'bad signature', 'wrong target',
+                       'wrong version', 'wrong URL', 'wrong size', 'wrong digest',
+                       'missing archive signature', 'wrong archive signature', 'wrong key'):
             with self.subTest(change=change):
                 result, commands = self.run_publication(publish=True, change=change)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse(any(command[1] in ('create', 'edit', 'upload') for command in commands))
+
+    def test_partial_feed_refresh_is_detected_after_publication(self):
+        result, commands = self.run_publication(publish=True, change='partial feed refresh')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Rolling feed verification failed', result.stderr)
+        self.assertTrue(any(command[:2] == ['release', 'edit'] for command in commands))
+        self.assertTrue(any(command[:3] == ['release', 'upload', 'updates'] for command in commands))
 
     def test_older_versions_or_reused_build_numbers_cannot_be_released(self):
         for publish in (False, True):
@@ -91,7 +106,7 @@ class ReleaseTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(any(command[1] in ('create', 'edit', 'upload') for command in commands))
 
-    def run_publication(self, publish, *, change=None, prior='1.2.2+41'):
+    def run_publication(self, publish, *, change=None, prior='1.2.2+41', verify_only=False):
         source = Path(__file__).resolve().parent
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -104,11 +119,44 @@ class ReleaseTests(unittest.TestCase):
             targets = required_artifacts('1.2.3')
             packages = [*targets.values(), 'Vela-1.2.3-macos-arm64.dmg', 'Vela-1.2.3-macos-x64.dmg']
             manifests = [f'{target}.json' for target in targets]
-            contents = {name: f'fixture {name}\n' for name in (*packages, *manifests)}
-            checksums = {name: hashlib.sha256(contents[name].encode()).hexdigest() for name in packages}
+            contents = {name: f'fixture {name}\n' for name in packages}
+            key = root / 'signing.pem'
+            subprocess.run(["openssl", "genpkey", "-algorithm", "Ed25519", "-out", str(key)],
+                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            artifacts, feeds = root / 'fixture-dist', root / 'fixture-feeds'
+            artifacts.mkdir()
+            for name, data in contents.items():
+                (artifacts / name).write_text(data)
+            generate(artifacts, feeds, key, "owner/Vela", read_version(root / 'pubspec.yaml'))
+            contents.update({path.name: path.read_text() for path in feeds.iterdir()})
+            contents['SHA256SUMS'] = (artifacts / 'SHA256SUMS').read_text()
             if change == 'bad checksum':
-                checksums[packages[0]] = '0' * 64
-            contents['SHA256SUMS'] = ''.join(f'{digest}  {name}\n' for name, digest in checksums.items())
+                contents['SHA256SUMS'] = contents['SHA256SUMS'].replace(
+                    hashlib.sha256(contents[packages[0]].encode()).hexdigest(), '0' * 64)
+            target = 'macos-arm64.json' if change in ('missing archive signature', 'wrong archive signature') else 'android-arm64.json'
+            envelope = json.loads(contents[target])
+            if change == 'bad signature':
+                envelope['signature'] = base64.b64encode(bytes(64)).decode()
+            else:
+                payload = json.loads(base64.b64decode(envelope['payload']))
+                changes = {
+                    'wrong target': ('arch', 'x64'),
+                    'wrong version': ('version', '1.2.4'),
+                    'wrong URL': ('url', 'https://github.com/owner/Vela/releases/download/v1.2.3/other.apk'),
+                    'wrong size': ('size', 12345),
+                    'wrong digest': ('sha256', '0' * 64),
+                }
+                if change in changes:
+                    field, value = changes[change]
+                    payload[field] = value
+                    envelope = signed_json(key, payload)
+                if change == 'missing archive signature':
+                    del payload['edSignature']
+                    envelope = signed_json(key, payload)
+                if change == 'wrong archive signature':
+                    payload['edSignature'] = base64.b64encode(bytes(64)).decode()
+                    envelope = signed_json(key, payload)
+            contents[target] = json.dumps(envelope)
             if change == 'missing asset':
                 del contents['android-arm64.json']
             if not publish:
@@ -127,11 +175,11 @@ class ReleaseTests(unittest.TestCase):
                 'targetCommitish': commit,
             }
             fixture = {'commit': commit, 'prior': prior, 'release': release if publish else None,
-                       'contents': contents}
+                       'contents': contents, 'partial_feed_refresh': change == 'partial feed refresh'}
             (root / 'release.json').write_text(json.dumps(fixture))
             gh = root / 'bin' / 'gh'
             gh.write_text('#!/usr/bin/env python3\n' + dedent(r'''
-                import json, os, sys
+                import hashlib, json, os, sys
                 from pathlib import Path
 
                 args = sys.argv[1:]
@@ -150,12 +198,24 @@ class ReleaseTests(unittest.TestCase):
                 elif args[:3] == ['release', 'view', tag] and fixture['release']:
                     print(json.dumps(fixture['release']))
                 elif args[:3] == ['release', 'view', 'updates'] and fixture.get('rolling_exists'):
-                    print('Vela update feeds')
+                    print(json.dumps({'assets': fixture.get('rolling_assets', [])})
+                          if '--json' in args else 'Vela update feeds')
                 elif args[:3] == ['release', 'download', tag]:
                     directory = Path(args[args.index('--dir') + 1])
                     for name, data in fixture['contents'].items():
-                        if name.endswith('.json') or name == 'SHA256SUMS':
+                        patterns = [args[i + 1] for i, arg in enumerate(args) if arg == '--pattern']
+                        if name in patterns or ('*.json' in patterns and name.endswith('.json')):
                             (directory / name).write_text(data)
+                elif args[:3] == ['release', 'upload', 'updates']:
+                    paths = [Path(argument) for argument in args[3:] if not argument.startswith('-')]
+                    if fixture['partial_feed_refresh']:
+                        paths.pop()
+                    fixture['rolling_exists'] = True
+                    fixture['rolling_assets'] = [
+                        {'name': path.name, 'state': 'uploaded', 'size': path.stat().st_size,
+                         'digest': 'sha256:' + hashlib.sha256(path.read_bytes()).hexdigest()}
+                        for path in paths]
+                    Path('release.json').write_text(json.dumps(fixture))
                 elif args[0] != 'release' or args[1] not in ('create', 'edit', 'upload'):
                     sys.exit(1)
             '''))
@@ -170,6 +230,8 @@ class ReleaseTests(unittest.TestCase):
                 'RUNNER_TEMP': str(root), 'GH_REPO': 'owner/Vela', 'TAG': 'v1.2.3',
                 'PUBLISH': str(publish).lower(), 'COMMANDS': str(commands),
                 'APPROVED_FINGERPRINT': '',
+                'VELA_UPDATE_PUBLIC_KEY': (base64.b64encode(bytes(32)).decode()
+                                           if change == 'wrong key' else public_key(key)),
             }
             if publish and change != 'no approval':
                 reviewed = subprocess.run(['python3', str(scripts / 'publication.py'), 'fingerprint', 'v1.2.3'],
@@ -187,7 +249,9 @@ class ReleaseTests(unittest.TestCase):
             elif change == 'moved tag':
                 fixture['commit'] = 'b' * 40
             (root / 'release.json').write_text(json.dumps(fixture))
-            result = subprocess.run(['bash', str(scripts / 'publish.sh')], cwd=root, env=environment,
+            command = (['python3', str(scripts / 'publication.py'), 'verify', 'v1.2.3']
+                       if verify_only else ['bash', str(scripts / 'publish.sh')])
+            result = subprocess.run(command, cwd=root, env=environment,
                                     capture_output=True, text=True)
             return result, [json.loads(line) for line in commands.read_text().splitlines()]
 

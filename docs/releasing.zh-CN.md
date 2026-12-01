@@ -19,9 +19,11 @@
 1. 通过 PR 合并 `pubspec.yaml` 中的候选版本，再推送对应的 `v*` 标签生成草稿。已有标签可手动运行 **Release**，填写 `tag` 并令 `publish=false`。 [仓库工作流程](../AGENTS.zh-CN.md)
 2. 核对草稿的标签和提交。检查五个公开安装包、更新源、更新包和 `SHA256SUMS`。Android x86_64 用于预览测试。记录候选版的全新安装和从上一版升级的结果。 [发布验收清单](launch-checklist.zh-CN.md)
 3. 在草稿中写英文发布说明，按格式链接该标签下的中英文使用指南。核对下载链接确实指向已上传的安装包。 [发布说明格式](../AGENTS.zh-CN.md#github-发行)
-4. 登录有草稿权限的 `gh`，用候选标签计算指纹。
+4. 登录有草稿权限的 `gh`。在候选标签对应的检出版本中，核验资源并计算指纹。
 
    ```sh
+   GH_REPO=AbyssSkb/Vela VELA_UPDATE_PUBLIC_KEY="$(gh variable get VELA_UPDATE_PUBLIC_KEY)" \
+     python3 tool/release/publication.py verify v0.1.0-beta.3
    GH_REPO=AbyssSkb/Vela python3 tool/release/publication.py fingerprint v0.1.0-beta.3
    ```
 
@@ -31,7 +33,7 @@
 
 手动运行 **Release**，填入审阅过的 `tag`、`publish=true` 和已确认的 `approved_fingerprint`。工作流会核对指纹、发布该草稿和资源，再刷新滚动的 `updates` 更新源。打开公开版本页，并检查更新源是否指向该版本。
 
-如果版本已公开但更新源刷新失败，可以用相同的标签和指纹重跑。安装包有问题时，用新版本和新标签发布修复。
+如果版本已公开但更新源刷新失败，可以用相同的标签和指纹重跑。发布时会用固定公钥校验每份更新清单的签名，并与版本资源的目标、构建号、URL、大小和 SHA-256 比对。刷新多个更新源不是原子操作，上传后会逐项核验。安装包有问题时，用新版本和新标签发布修复。
 
 ## 工作流
 
