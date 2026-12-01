@@ -51,8 +51,10 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
 
   func shareAvailable() { shareChannel?.invokeMethod("available", arguments: nil) }
 
-  func sendMenuFiles(_ files: [[String: Any]], to peer: String, completion: @escaping (String?) -> Void) {
-    shareChannel?.invokeMethod("sendMenuFiles", arguments: ["peer": peer, "files": files]) { result in
+  func sendMenuFiles(_ files: [[String: Any]], to peer: String?, completion: @escaping (String?) -> Void) {
+    var arguments: [String: Any] = ["files": files]
+    if let peer { arguments["peer"] = peer }
+    shareChannel?.invokeMethod("sendMenuFiles", arguments: arguments) { result in
       completion((result as? FlutterError)?.message)
     }
   }
