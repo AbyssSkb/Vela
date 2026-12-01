@@ -6,6 +6,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:vela/main.dart';
 import 'package:vela/notice.dart';
 import 'package:vela/peer_state.dart';
@@ -123,6 +124,16 @@ class RecordingApi extends fakes.FakeRustApi {
   @override
   Future<FolderArchiveJob> crateApiFolderNewFolderArchiveJob() async =>
       folderJob;
+}
+
+class FlakyShareApi extends fakes.FakeRustApi {
+  FlakyShareApi(super.node);
+  var starts = 0;
+  @override
+  Future<VelaNode> crateApiNodeStartNode({required List<int> secret}) async {
+    if (++starts == 1) throw StateError('temporary node failure');
+    return node;
+  }
 }
 
 Future<void> openHome(WidgetTester tester) async {
@@ -674,6 +685,71 @@ void main() {
       );
     },
     skip: !(Platform.isMacOS || Platform.isWindows || Platform.isLinux),
+  );
+
+  testWidgets(
+    'a new confirmed share recovers a failed node with background receiving off',
+    (tester) async {
+      final node = RecordingNode();
+      final api = FlakyShareApi(node);
+      await withHomeTestEnvironment(
+        tester,
+        devices: onlyPhone,
+        api: api,
+        run: (_) async {
+          SharedPreferences.setMockInitialValues({
+            'mac_background_receiving': false,
+            'background_receive_test': false,
+          });
+          await tester.pumpWidget(
+            const VelaApp(
+              profile: 'test',
+              initialLanguage: 'en',
+              initialAppearance: 'light',
+              initialDiagnosticsEnabled: false,
+            ),
+          );
+          final dynamic home = tester.state(find.byType(HomePage));
+          await waitForHome(
+            tester,
+            () => home.error != null && home.startup == null,
+          );
+          expect(api.starts, 1);
+          expect(home.startupRetry, isNull);
+          const share = MethodChannel('vela/share');
+          final messenger = tester.binding.defaultBinaryMessenger;
+          var waiting = true;
+          String? completed;
+          messenger.setMockMethodCallHandler(share, (call) async {
+            if (call.method == 'completeConfirmed') {
+              completed = call.arguments as String;
+            }
+            if (!waiting || call.method != 'takeConfirmed') return null;
+            waiting = false;
+            return {
+              'text': 'Shared after a node failure',
+              'preferredPeer': fakes.peerId,
+              'serviceRequest': 'native-request',
+            };
+          });
+          unawaited(
+            messenger.handlePlatformMessage(
+              share.name,
+              const StandardMethodCodec().encodeMethodCall(
+                const MethodCall('confirmedAvailable'),
+              ),
+              (_) {},
+            ),
+          );
+          await waitForHome(tester, () => completed != null);
+          expect(api.starts, 2);
+          expect(completed, 'native-request');
+          expect(node.sentPeer, fakes.peerId);
+          expect(node.sentText, 'Shared after a node failure');
+        },
+      );
+    },
+    skip: !(Platform.isMacOS || Platform.isAndroid),
   );
 
   for (final targetStillPaired in [true, false]) {
