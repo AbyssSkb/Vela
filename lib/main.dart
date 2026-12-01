@@ -530,8 +530,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             startupRetry?.cancel();
             activeTransfer?.cancel();
             await folderJob?.cancel();
-            if (_failedSend?.retry.take() case final session?) {
-              await _releaseSendSession(session);
+            if (_failedSend case final failed?
+                when !Platform.isMacOS || failed.content.share?.stage == null) {
+              if (failed.retry.take() case final session?) {
+                await _releaseSendSession(session);
+              }
             }
             try {
               if (Platform.isMacOS) {

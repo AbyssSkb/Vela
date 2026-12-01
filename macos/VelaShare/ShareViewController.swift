@@ -32,7 +32,7 @@ final class ShareViewController: NSViewController {
     do {
       let directory = try inbox.prepare(stage: stage)
       var paths: [String] = []
-      var text: String?
+      var texts: [String] = []
       for item in extensionContext?.inputItems as? [NSExtensionItem] ?? [] {
         for provider in item.attachments ?? [] {
           if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
@@ -81,17 +81,29 @@ final class ShareViewController: NSViewController {
           } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
             let url = try await provider.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL
           {
-            text = url.absoluteString
+            texts.append(url.absoluteString)
           } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
             let value = try await provider.loadItem(forTypeIdentifier: UTType.plainText.identifier)
               as? String
           {
-            text = value
+            texts.append(value)
           }
         }
       }
-      guard !paths.isEmpty || text != nil else { throw NSError(domain: "Vela", code: 1) }
-      try inbox.publish(stage: stage, paths: paths, text: text)
+      guard !paths.isEmpty || !texts.isEmpty else { throw NSError(domain: "Vela", code: 1) }
+      if !paths.isEmpty && !texts.isEmpty {
+        let chinese = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+        throw NSError(
+          domain: "Vela", code: 6,
+          userInfo: [
+            NSLocalizedDescriptionKey: chinese
+              ? "请分别分享文字和文件。"
+              : "Share text and files separately."
+          ])
+      }
+      try inbox.publish(
+        stage: stage, paths: paths,
+        text: texts.isEmpty ? nil : texts.joined(separator: "\n"))
       published = true
       guard NSWorkspace.shared.open(URL(string: "vela-share://open")!) else {
         throw NSError(domain: "Vela", code: 2)

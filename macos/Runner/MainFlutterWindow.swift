@@ -6,6 +6,7 @@ import UserNotifications
 
 class MainFlutterWindow: NSWindow, NSWindowDelegate {
   private var shareChannel: FlutterMethodChannel?
+  private var shareInbox: ShareInbox?
   private var backgroundChannel: FlutterMethodChannel?
   private var wakeObserver: NSObjectProtocol?
   private let networkMonitor = NWPathMonitor()
@@ -115,9 +116,14 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     let share = FlutterMethodChannel(
       name: "vela/share", binaryMessenger: flutterViewController.engine.binaryMessenger)
     shareChannel = share
-    share.setMethodCallHandler { call, result in
+    share.setMethodCallHandler { [weak self] call, result in
       do {
-        let inbox = try ShareInbox.open()
+        guard let self else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        if self.shareInbox == nil { self.shareInbox = try ShareInbox.open() }
+        let inbox = self.shareInbox!
         switch call.method {
         case "take": result(try inbox.take())
         case "cleanup":

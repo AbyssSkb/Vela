@@ -33,6 +33,8 @@ On Android, choose **Vela** from a file's **Open with** menu or from the actions
 
 On Android 10 and later, the system share menu can suggest paired Vela devices. Choose a device shortcut to send from your current app and follow progress in Android notifications. Choose the Vela app entry to pick a device. If background sending is unavailable, Vela opens so you can continue.
 
+On macOS, share files and text separately. Vela joins multiple shared text items into one message. A share that was staged but not completed can appear again after restarting Vela; confirm the recipient only if you still want to send it. If the previous transfer was interrupted near completion, check the receiving device before sending again.
+
 | What you want to send | Choose |
 | --- | --- |
 | One file or a batch | **Files**. A batch supports up to 100 files. |
