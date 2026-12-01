@@ -1,11 +1,9 @@
 package com.example.vela
 
-import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import androidx.annotation.RequiresApi
-import androidx.core.content.ContextCompat
 import io.flutter.plugin.common.MethodChannel
 
 @RequiresApi(Build.VERSION_CODES.N)
@@ -36,15 +34,10 @@ class ReceivingTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        val service = Intent(this, ReceivingService::class.java)
-        val previous = ReceivingService.isEnabled(this)
-        val enabled = !previous
-        ReceivingService.setEnabled(this, enabled)
         try {
-            if (enabled) ContextCompat.startForegroundService(this, service)
-            else stopService(service)
+            ReceivingService.changeEnabled(this, !ReceivingService.isEnabled(this))
         } catch (error: RuntimeException) {
-            ReceivingService.setEnabled(this, previous)
+            // The shared native command has already restored the preference.
             android.util.Log.w("Vela", "Could not change background reception from the tile", error)
         }
         (application as VelaApplication).engine?.let {

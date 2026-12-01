@@ -2947,7 +2947,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       status = {};
     }
     if (!mounted || request != _backgroundStatusRequest) return;
-    final enabled = setting.enabled(preferences, widget.profile);
+    final enabled =
+        status['enabled'] as bool? ??
+        setting.enabled(preferences, widget.profile);
     final autoAccept =
         preferences.getBool('auto_accept_${widget.profile}') ?? false;
     setState(() {

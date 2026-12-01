@@ -10,6 +10,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 
 class ReceivingService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
@@ -32,8 +33,25 @@ class ReceivingService : Service() {
         fun isEnabled(context: Context): Boolean =
             preferences(context).getBoolean(ENABLED_KEY, true)
 
-        fun setEnabled(context: Context, enabled: Boolean) {
-            preferences(context).edit().putBoolean(ENABLED_KEY, enabled).apply()
+        // Both settings and Quick Settings call this on the main thread.
+        fun changeEnabled(context: Context, enabled: Boolean, message: String? = null) {
+            val prefs = preferences(context)
+            val previous = isEnabled(context)
+            try {
+                check(prefs.edit().putBoolean(ENABLED_KEY, enabled).commit()) {
+                    "Could not save background reception preference"
+                }
+                val service = Intent(context, ReceivingService::class.java).putExtra("message", message)
+                if (enabled) ContextCompat.startForegroundService(context, service)
+                else context.stopService(service)
+            } catch (error: RuntimeException) {
+                if (!prefs.edit().putBoolean(ENABLED_KEY, previous).commit()) {
+                    error.addSuppressed(IllegalStateException("Could not restore background reception preference"))
+                }
+                throw error
+            } finally {
+                ReceivingTileService.refresh()
+            }
         }
 
         private fun preferences(context: Context) =

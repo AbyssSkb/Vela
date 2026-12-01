@@ -9,24 +9,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-// ignore: depend_on_referenced_packages
-import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
-
-class FailingFirstWriteStore extends InMemorySharedPreferencesStore {
-  FailingFirstWriteStore(this.throws)
-    : super.withData({'flutter.background_receive_test': false});
-  final bool throws;
-  var writes = 0;
-
-  @override
-  Future<bool> setValue(String valueType, String key, Object value) async {
-    if (writes++ == 0) {
-      if (throws) throw StateError('disk error');
-      return false;
-    }
-    return super.setValue(valueType, key, value);
-  }
-}
 
 void main() {
   const channel = MethodChannel('vela/background');
@@ -279,7 +261,13 @@ void main() {
           if (statusUnavailable) throw PlatformException(code: 'unavailable');
           return {'running': running, 'nodeReady': true, 'notifications': true};
         }
-        if (call.method == 'stop') running = false;
+        if (call.method == 'setReceivingEnabled') {
+          running = (call.arguments as Map)['enabled'] as bool;
+          await (await SharedPreferences.getInstance()).setBool(
+            'background_receive_test',
+            running,
+          );
+        }
         return null;
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
@@ -538,19 +526,13 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       var running = false;
       final observed = <bool?>[];
-      final serviceSaw = <bool?>[];
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
         call,
       ) async {
         if (call.method == 'status') return {'running': running};
-        if (call.method == 'start') {
-          serviceSaw.add(prefs.getBool('background_receive_test'));
-          running = true;
-          return true;
-        }
-        if (call.method == 'stop') {
-          serviceSaw.add(prefs.getBool('background_receive_test'));
-          running = false;
+        if (call.method == 'setReceivingEnabled') {
+          running = (call.arguments as Map)['enabled'] as bool;
+          await prefs.setBool('background_receive_test', running);
           return null;
         }
         return null;
@@ -586,7 +568,6 @@ void main() {
       await tester.tap(find.byType(SwitchListTile));
       await tester.pumpAndSettle();
       expect(observed, [true, false]);
-      expect(serviceSaw, [true, false]);
       expect(
         tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
         isFalse,
@@ -608,9 +589,9 @@ void main() {
         call,
       ) async {
         if (call.method == 'status') return {'running': false};
-        if (call.method == 'start') {
-          valueWhenStarting = prefs.getBool('background_receive_test');
-          return false;
+        if (call.method == 'setReceivingEnabled') {
+          valueWhenStarting = (call.arguments as Map)['enabled'] as bool;
+          throw PlatformException(code: 'background');
         }
         return null;
       });
@@ -628,12 +609,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(valueWhenStarting, isTrue);
       expect(notifications, 0);
-      expect(
-        (await SharedPreferences.getInstance()).getBool(
-          'background_receive_test',
-        ),
-        isFalse,
-      );
+      expect(prefs.getBool('background_receive_test'), isFalse);
       expect(
         tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
         isFalse,
@@ -642,26 +618,21 @@ void main() {
   );
 
   testWidgets(
-    'a failed service stop restores the previous preference and service',
+    'a rejected native service stop preserves the authoritative preference',
     (tester) async {
       SharedPreferences.setMockInitialValues({'background_receive_test': true});
       final prefs = await SharedPreferences.getInstance();
-      var running = true;
+      const running = true;
       var notifications = 0;
       final observed = <(String, bool?)>[];
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
         call,
       ) async {
         if (call.method == 'status') return {'running': running};
-        if (call.method == 'stop') {
-          observed.add(('stop', prefs.getBool('background_receive_test')));
-          running = false;
+        if (call.method == 'setReceivingEnabled') {
+          final enabled = (call.arguments as Map)['enabled'] as bool;
+          observed.add(('setReceivingEnabled', enabled));
           throw PlatformException(code: 'failed');
-        }
-        if (call.method == 'start') {
-          observed.add(('start', prefs.getBool('background_receive_test')));
-          running = true;
-          return true;
         }
         return null;
       });
@@ -677,7 +648,7 @@ void main() {
       });
       await tester.tap(find.byType(SwitchListTile));
       await tester.pumpAndSettle();
-      expect(observed, [('stop', false), ('start', true)]);
+      expect(observed, [('setReceivingEnabled', false)]);
       expect(prefs.getBool('background_receive_test'), isTrue);
       expect(running, isTrue);
       expect(notifications, 0);
@@ -689,7 +660,7 @@ void main() {
   );
 
   testWidgets(
-    'a monitoring sync failure rolls back the service and resynchronizes',
+    'a monitoring sync failure does not overwrite a newer native preference',
     (tester) async {
       SharedPreferences.setMockInitialValues({
         'background_receive_test': false,
@@ -697,16 +668,15 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       var running = false;
       final observed = <bool?>[];
+      var nativeChanges = 0;
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
         call,
       ) async {
         if (call.method == 'status') return {'running': running};
-        if (call.method == 'start') {
-          running = true;
-          return true;
-        }
-        if (call.method == 'stop') {
-          running = false;
+        if (call.method == 'setReceivingEnabled') {
+          nativeChanges++;
+          running = (call.arguments as Map)['enabled'] as bool;
+          await prefs.setBool('background_receive_test', running);
           return null;
         }
         return null;
@@ -720,11 +690,15 @@ void main() {
 
       await showPage(tester, () async {
         observed.add(prefs.getBool('background_receive_test'));
-        if (observed.length == 1) throw StateError('monitoring did not start');
+        // A tile update may have happened while Dart was synchronizing.
+        running = false;
+        await prefs.setBool('background_receive_test', false);
+        throw StateError('monitoring did not start');
       });
       await tester.tap(find.byType(SwitchListTile));
       await tester.pumpAndSettle();
-      expect(observed, [true, false]);
+      expect(observed, [true]);
+      expect(nativeChanges, 1);
       expect(prefs.getBool('background_receive_test'), isFalse);
       expect(running, isFalse);
       expect(
@@ -734,56 +708,44 @@ void main() {
     },
   );
 
-  for (final throws in [false, true]) {
-    testWidgets(
-      'a preference write ${throws ? 'exception' : 'failure'} restores the cache without starting the service',
-      (tester) async {
-        SharedPreferences.setMockInitialValues({});
-        SharedPreferencesStorePlatform.instance = FailingFirstWriteStore(
-          throws,
-        );
-        final prefs = await SharedPreferences.getInstance();
-        var serviceStarts = 0;
-        var notifications = 0;
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+  testWidgets(
+    'a native preference write failure leaves the configured value unchanged',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'background_receive_test': false,
+      });
+      final prefs = await SharedPreferences.getInstance();
+      var notifications = 0;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        if (call.method == 'status') {
+          return {'running': false, 'enabled': false};
+        }
+        if (call.method == 'setReceivingEnabled') {
+          throw PlatformException(code: 'background', message: 'disk error');
+        }
+        return null;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
           channel,
-          (call) async {
-            if (call.method == 'status') return {'running': false};
-            if (call.method == 'start') {
-              serviceStarts++;
-              return true;
-            }
-            return null;
-          },
-        );
-        addTearDown(
-          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-            channel,
-            null,
-          ),
-        );
-
-        await showPage(tester, () async {
-          notifications++;
-        });
-        await tester.tap(find.byType(SwitchListTile));
-        await tester.pumpAndSettle();
-        expect(serviceStarts, 0);
-        expect(notifications, 0);
-        expect(
-          prefs.getBool('background_receive_test'),
-          isFalse,
-          reason: 'a failed setBool mutates the Dart cache before the platform write completes',
-        );
-        await prefs.reload();
-        expect(prefs.getBool('background_receive_test'), isFalse);
-        expect(
-          tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
-          isFalse,
-        );
-      },
-    );
-  }
+          null,
+        ),
+      );
+      await showPage(tester, () async {
+        notifications++;
+      });
+      await tester.tap(find.byType(SwitchListTile));
+      await tester.pumpAndSettle();
+      expect(notifications, 0);
+      expect(prefs.getBool('background_receive_test'), isFalse);
+      expect(
+        tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+        isFalse,
+      );
+    },
+  );
   testWidgets(
     'Mac settings expose background receiving and launch at login directly',
     (tester) async {
