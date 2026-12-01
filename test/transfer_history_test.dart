@@ -43,6 +43,40 @@ void main() {
   });
 
   test(
+    'beta.12 persisted history keeps old URI, path, text and batch records',
+    () {
+      const beta12 = r'''[
+      {"name":"document.pdf","peer":"Phone","time":"2026-01-02T03:04:05.000Z","kind":"file","received":true,"path":"content://com.android.externalstorage.documents/document/primary%3ADownload%2Fdocument.pdf","size":42,"preview":null},
+      {"name":"first.png","peer":"Laptop","time":"2026-01-02T03:04:05.000Z","kind":"file","received":true,"path":"C:\\Users\\Example\\Downloads\\first.png","size":24,"preview":null,"batchId":"101"},
+      {"name":"second.png","peer":"Laptop","time":"2026-01-02T03:04:05.000Z","kind":"file","received":true,"path":"C:\\Users\\Example\\Downloads\\second.png","size":48,"preview":null,"batchId":"101"},
+      {"name":"Text","peer":"Phone","time":"2026-01-02T03:04:05.000Z","kind":"text","received":true,"path":"/data/user/0/example/text.txt","size":12,"preview":"Hello"}
+    ]''';
+      final records = TransferRecord.decode(beta12);
+      expect(records.map((record) => record.name), [
+        'document.pdf',
+        'first.png',
+        'second.png',
+        'Text',
+      ]);
+      expect(
+        records.first.fileReference,
+        'content://com.android.externalstorage.documents/document/primary%3ADownload%2Fdocument.pdf',
+      );
+      expect(records[1].fileReference, r'C:\Users\Example\Downloads\first.png');
+      expect(records.where((record) => record.batchId == '101').length, 2);
+      expect(records.last.kind, HistoryKind.text);
+      expect(records.last.preview, 'Hello');
+      expect(records.every((record) => record.receiveId == null), isTrue);
+      // An upgrade write must retain the original beta.12 fields and must not
+      // introduce receive IDs for records predating durable receive intents.
+      expect(
+        records.map((record) => record.toJson()).toList(),
+        jsonDecode(beta12),
+      );
+    },
+  );
+
+  test(
     'record-only removal keeps files; failed file deletion keeps its record',
     () async {
       final dir = await Directory.systemTemp.createTemp('vela-history-test-');
