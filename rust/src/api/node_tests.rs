@@ -8,6 +8,7 @@ use super::transfer_io::create_unique_destination;
 use super::validation::valid_file_name;
 use super::*;
 use iroh::{EndpointId, RelayUrl};
+use sha2::Digest;
 
 use crate::protocol::{alpn, RequestHeader};
 use std::str::FromStr;
@@ -430,6 +431,7 @@ async fn custom_relay_without_official_discovery() {
             .receive_file(
                 base.join("received").to_string_lossy().into_owned(),
                 &b.new_transfer_job().unwrap(),
+                None,
             )
             .await
             .unwrap()
@@ -794,6 +796,7 @@ async fn revoked_offer_cannot_start_after_unpair_or_repair() {
                     .receive_files(
                         output.to_string_lossy().into_owned(),
                         &b.new_transfer_job().unwrap(),
+                        None,
                     )
                     .await
                     .map(|_| ())
@@ -802,6 +805,7 @@ async fn revoked_offer_cannot_start_after_unpair_or_repair() {
                     .receive_file(
                         output.to_string_lossy().into_owned(),
                         &b.new_transfer_job().unwrap(),
+                        None,
                     )
                     .await
                     .map(|_| ())
@@ -850,6 +854,7 @@ async fn unrelated_trust_change_does_not_invalidate_offer() {
     let receive = offer.receive_file(
         base.join("out").to_string_lossy().into_owned(),
         &receive_job,
+        None,
     );
     let (sent, received) = tokio::time::timeout(std::time::Duration::from_secs(20), async {
         tokio::join!(send, receive)
@@ -940,6 +945,7 @@ async fn folder_archive_transfers_and_restores_over_local_iroh() {
             .receive_file(
                 output.to_string_lossy().into_owned(),
                 &b.new_transfer_job().unwrap(),
+                None,
             )
             .await
             .unwrap()
@@ -1050,6 +1056,7 @@ async fn source_size_changes_fail_without_rejecting_empty_files() {
                     .receive_files(
                         output.to_string_lossy().into_owned(),
                         &b.new_transfer_job().unwrap(),
+                        None,
                     )
                     .await
                     .map(|_| ())
@@ -1058,6 +1065,7 @@ async fn source_size_changes_fail_without_rejecting_empty_files() {
                     .receive_file(
                         output.to_string_lossy().into_owned(),
                         &b.new_transfer_job().unwrap(),
+                        None,
                     )
                     .await
                     .map(|_| ())
@@ -1122,6 +1130,7 @@ async fn sends_between_two_local_iroh_nodes() {
                 .receive_file(
                     destination.to_string_lossy().into_owned(),
                     &receiver.new_transfer_job().unwrap(),
+                    None,
                 )
                 .await
                 .unwrap();
@@ -1219,13 +1228,22 @@ async fn sends_multiple_files_with_one_offer() {
     std::fs::write(&one, [1u8; 100]).unwrap();
     std::fs::write(&two, [2u8; 200]).unwrap();
     std::fs::write(dir.join("out/photo.png"), b"existing").unwrap();
-    let send = a.send_files_to(
-        b.endpoint.addr(),
-        vec![
-            one.to_string_lossy().into_owned(),
-            two.to_string_lossy().into_owned(),
-        ],
-    );
+    let marker = dir.join("complete.json");
+    let send = async {
+        a.send_files_to(
+            b.endpoint.addr(),
+            vec![
+                one.to_string_lossy().into_owned(),
+                two.to_string_lossy().into_owned(),
+            ],
+        )
+        .await?;
+        let saved: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(&marker)?)?;
+        assert_eq!(saved.len(), 2);
+        assert_eq!(saved[0]["size"], 100);
+        assert_eq!(saved[1]["size"], 200);
+        Ok::<(), anyhow::Error>(())
+    };
     let receive = async {
         let offer = b.next_request().await.unwrap();
         assert_eq!(offer.info().files, vec!["photo.png", "video.mp4"]);
@@ -1234,6 +1252,7 @@ async fn sends_multiple_files_with_one_offer() {
             .receive_files(
                 dir.join("out").to_string_lossy().into_owned(),
                 &b.new_transfer_job().unwrap(),
+                Some(marker.to_string_lossy().into_owned()),
             )
             .await
             .unwrap()
@@ -1508,7 +1527,7 @@ async fn cancelling_receiver_removes_incomplete_file() {
     let receiver = async {
         let offer = b.next_request().await.unwrap();
         let receive_job = b.new_transfer_job().unwrap();
-        let receive = offer.receive_file(dir.to_string_lossy().into_owned(), &receive_job);
+        let receive = offer.receive_file(dir.to_string_lossy().into_owned(), &receive_job, None);
         let cancel = async {
             while receive_job.progress().done == 0 {
                 tokio::time::sleep(std::time::Duration::from_millis(5)).await;
@@ -1575,7 +1594,7 @@ async fn cancelling_batch_removes_all_uncommitted_files_but_preserves_existing_f
     let receiver = async {
         let offer = b.next_request().await.unwrap();
         let job = b.new_transfer_job().unwrap();
-        let receive = offer.receive_files(dir.path().to_string_lossy().into_owned(), &job);
+        let receive = offer.receive_files(dir.path().to_string_lossy().into_owned(), &job, None);
         let cancel = async {
             while job.progress().done <= 5 {
                 tokio::time::sleep(std::time::Duration::from_millis(5)).await;
@@ -1972,7 +1991,11 @@ async fn removing_trust_interrupts_an_accepted_transfer_and_removes_partial_file
     let receiver = async {
         let offer = b.next_request().await.unwrap();
         let receive_job = b.new_transfer_job().unwrap();
-        let receive = offer.receive_file(dir.path().to_string_lossy().into_owned(), &receive_job);
+        let receive = offer.receive_file(
+            dir.path().to_string_lossy().into_owned(),
+            &receive_job,
+            None,
+        );
         let revoke = async {
             while receive_job.progress().done == 0 {
                 tokio::task::yield_now().await;
@@ -2383,6 +2406,7 @@ async fn completed_transfer_keeps_progress_while_releasing_both_slots() {
     std::fs::create_dir(&destination).unwrap();
     let send_job = sender.new_transfer_job().unwrap();
     let receive_job = receiver.new_transfer_job().unwrap();
+    let marker = temp.path().join("complete.json");
     let send = async {
         let _run = send_job.start()?;
         send_job
@@ -2391,12 +2415,24 @@ async fn completed_transfer_keeps_progress_while_releasing_both_slots() {
                 source.to_string_lossy().into_owned(),
                 "file".into(),
             )
-            .await
+            .await?;
+        let saved: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(&marker)?)?;
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0]["size"], 18);
+        assert_eq!(
+            saved[0]["sha256"],
+            hex::encode(sha2::Sha256::digest(b"completed transfer"))
+        );
+        Ok::<(), anyhow::Error>(())
     };
     let receive = async {
         let offer = receiver.next_request().await.unwrap();
         let result = offer
-            .receive_file(destination.to_string_lossy().into_owned(), &receive_job)
+            .receive_file(
+                destination.to_string_lossy().into_owned(),
+                &receive_job,
+                Some(marker.to_string_lossy().into_owned()),
+            )
             .await;
         offer.wait_for_connection_close().await;
         result
@@ -2418,6 +2454,53 @@ async fn completed_transfer_keeps_progress_while_releasing_both_slots() {
     assert!(receive_job.transfer.lock().unwrap().connection.is_none());
     assert!(sender.new_transfer_job().is_ok());
     assert!(receiver.new_transfer_job().is_ok());
+    sender.close().await;
+    receiver.close().await;
+}
+
+#[tokio::test]
+async fn receive_does_not_acknowledge_if_completion_marker_cannot_be_committed() {
+    let sender = start_local_test_node(generate_secret()).await.unwrap();
+    let receiver = start_local_test_node(generate_secret()).await.unwrap();
+    sender
+        .replace_trusted_peers(vec![receiver.id()])
+        .await
+        .unwrap();
+    receiver
+        .replace_trusted_peers(vec![sender.id()])
+        .await
+        .unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("source.txt");
+    let destination = temp.path().join("received");
+    let marker = temp.path().join("existing.json");
+    std::fs::write(&source, b"data").unwrap();
+    std::fs::write(&marker, b"previous").unwrap();
+    std::fs::create_dir(&destination).unwrap();
+    let send = sender.send_file_to(
+        receiver.endpoint.addr(),
+        source.to_string_lossy().into_owned(),
+        "file".into(),
+    );
+    let receive = async {
+        let offer = receiver.next_request().await.unwrap();
+        offer
+            .receive_file(
+                destination.to_string_lossy().into_owned(),
+                &receiver.new_transfer_job().unwrap(),
+                Some(marker.to_string_lossy().into_owned()),
+            )
+            .await
+    };
+    let (sent, received) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::join!(send, receive)
+    })
+    .await
+    .unwrap();
+    assert!(sent.is_err());
+    assert!(received.is_err());
+    assert_eq!(std::fs::read(&marker).unwrap(), b"previous");
+    assert_eq!(std::fs::read_dir(&destination).unwrap().count(), 0);
     sender.close().await;
     receiver.close().await;
 }

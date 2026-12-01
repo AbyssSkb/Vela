@@ -165,7 +165,12 @@ impl IncomingRequest {
         Ok((send, recv))
     }
 
-    pub async fn receive_files(&self, directory: String, job: &TransferJob) -> Result<Vec<String>> {
+    pub async fn receive_files(
+        &self,
+        directory: String,
+        job: &TransferJob,
+        completion_path: Option<String>,
+    ) -> Result<Vec<String>> {
         let _run = job.start()?;
         let metadata = self.transfer_offer(job)?;
         if metadata.kind != ContentKind::Batch {
@@ -176,6 +181,7 @@ impl IncomingRequest {
         let cancel = job.transfer.lock().unwrap().cancel.subscribe();
         *job.progress.lock().unwrap() = (0, metadata.size);
         let mut paths = Vec::new();
+        let mut completed = Vec::with_capacity(metadata.files.len());
         let mut saved = false;
         let receive = async {
             cancellable_receive(&cancel, self.accept_transfer(&mut send)).await?;
@@ -206,11 +212,16 @@ impl IncomingRequest {
                 // A cancelled write may still own a file handle in Tokio.
                 // Drain it before removing an incomplete file on Windows.
                 drop(file.into_std().await);
-                received?;
+                completed.push(completion_entry(
+                    paths.last().unwrap(),
+                    entry.size,
+                    received?,
+                ));
             }
             if *cancel.borrow() {
                 return Err(FailureCode::Cancelled.error("transfer cancelled"));
             }
+            persist_completion(completion_path, completed).await?;
             saved = true;
             cancellable_receive(&cancel, acknowledge_saved_files(&mut send)).await
         };
@@ -231,7 +242,12 @@ impl IncomingRequest {
             .collect())
     }
 
-    pub async fn receive_file(&self, directory: String, job: &TransferJob) -> Result<String> {
+    pub async fn receive_file(
+        &self,
+        directory: String,
+        job: &TransferJob,
+        completion_path: Option<String>,
+    ) -> Result<String> {
         let _run = job.start()?;
         let metadata = self.transfer_offer(job)?;
         if metadata.kind == ContentKind::Batch {
@@ -245,36 +261,74 @@ impl IncomingRequest {
         *job.progress.lock().unwrap() = (0, metadata.size);
         let mut saved = false;
         let receive = async {
-            self.accept_transfer(&mut send).await?;
+            cancellable_receive(&cancel, self.accept_transfer(&mut send)).await?;
             let mut last_report = (0, tokio::time::Instant::now());
             let mut buf = vec![0u8; 64 * 1024];
-            receive_file_contents_and_checksum(
-                &mut recv,
-                &mut send,
-                &mut file,
-                metadata.size,
-                &mut buf,
-                &job.progress,
-                &mut last_report,
+            let received = cancellable_receive(
+                &cancel,
+                receive_file_contents_and_checksum(
+                    &mut recv,
+                    &mut send,
+                    &mut file,
+                    metadata.size,
+                    &mut buf,
+                    &job.progress,
+                    &mut last_report,
+                ),
+            )
+            .await?;
+            if *cancel.borrow() {
+                return Err(FailureCode::Cancelled.error("transfer cancelled"));
+            }
+            persist_completion(
+                completion_path,
+                vec![completion_entry(&path, metadata.size, received)],
             )
             .await?;
             saved = true;
-            acknowledge_saved_files(&mut send).await
+            cancellable_receive(&cancel, acknowledge_saved_files(&mut send)).await
         };
-        let result = tokio::select! {
-            biased;
-            _ = wait_for_cancellation(cancel) => Err(FailureCode::Cancelled.error("transfer cancelled")),
-            result = with_path_monitor(receive, receive_transfer_path(&self._connection, &job.transfer)) => result,
-        };
-        if result.is_err() && !saved {
+        let result = with_path_monitor(
+            receive,
+            receive_transfer_path(&self._connection, &job.transfer),
+        )
+        .await;
+        if !saved {
             drop(file.into_std().await);
             remove_incomplete_file(&path).await;
-        }
-        if !saved {
             result?;
         }
         Ok(path.to_string_lossy().into_owned())
     }
+}
+
+fn completion_entry(path: &Path, size: u64, digest: [u8; 32]) -> serde_json::Value {
+    serde_json::json!({
+        "path": path.to_string_lossy(),
+        "size": size,
+        "sha256": hex::encode(digest),
+    })
+}
+
+async fn persist_completion(
+    completion_path: Option<String>,
+    files: Vec<serde_json::Value>,
+) -> Result<()> {
+    let Some(completion_path) = completion_path else {
+        return Ok(());
+    };
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        use std::io::Write;
+        let path = Path::new(&completion_path);
+        let parent = path.parent().context("missing receipt directory")?;
+        let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+        serde_json::to_writer(temporary.as_file_mut(), &files)?;
+        temporary.as_file_mut().flush()?;
+        temporary.as_file().sync_all()?;
+        temporary.persist_noclobber(path)?;
+        Ok(())
+    })
+    .await?
 }
 
 async fn cancellable_receive<T>(

@@ -187,6 +187,8 @@ class ReceivedStorage {
     List<String> paths, {
     required bool publishFromStaging,
     required bool Function() isCancelled,
+    Future<void> Function(List<SavedReceivedFile>)? beforePublishCleanup,
+    Future<void> Function()? beforeCancelCleanup,
   }) async {
     final local = await Future.wait(
       paths.map((path) async {
@@ -200,29 +202,41 @@ class ReceivedStorage {
     );
     if (!publishFromStaging) return (files: local, savedPrivately: false);
 
+    if (isCancelled()) {
+      await beforeCancelCleanup?.call();
+      await _deleteStagedFiles(paths);
+      throw PlatformException(code: 'cancelled');
+    }
+    List<SavedReceivedFile> saved;
+
     try {
-      if (isCancelled()) throw PlatformException(code: 'cancelled');
       final values = await _storage.invokeListMethod<dynamic>('saveReceived', {
         'paths': paths,
       });
       if (values == null || values.length != paths.length) {
         throw const FormatException('Save did not finish');
       }
-      final saved = [
+      saved = [
         for (var i = 0; i < values.length; i++)
           SavedReceivedFile._fromPlatform(values[i], local[i].size),
       ];
-      await _deleteStagedFiles(paths);
-      return (files: saved, savedPrivately: false);
     } catch (error) {
-      if (isCancelled() ||
-          (error is PlatformException && error.code == 'cancelled')) {
+      if (error is PlatformException && error.code == 'cancelled') {
+        await beforeCancelCleanup?.call();
         await _deleteStagedFiles(paths);
         rethrow;
       }
       debugPrint('Could not save to selected location: $error');
       return (files: local, savedPrivately: true);
     }
+    try {
+      await beforePublishCleanup?.call(saved);
+    } catch (error) {
+      debugPrint('Could not record published references: ${error.runtimeType}');
+      return (files: local, savedPrivately: true);
+    }
+    await _deleteStagedFiles(paths);
+    return (files: saved, savedPrivately: false);
   }
 
   Future<void> _deleteStagedFiles(List<String> paths) async {

@@ -47,10 +47,12 @@ class ContentOffer implements IncomingRequest {
   Future<String> receiveFile({
     required String directory,
     required TransferJob job,
+    String? completionPath,
   }) async {
     if (failReceive) throw const FileSystemException('Could not save file');
     final file = File('$directory/${files.keys.single}');
     await file.writeAsBytes(files.values.single);
+    await writeReceiveCompletion(completionPath, [file.path]);
     return file.path;
   }
 
@@ -58,6 +60,7 @@ class ContentOffer implements IncomingRequest {
   Future<List<String>> receiveFiles({
     required String directory,
     required TransferJob job,
+    String? completionPath,
   }) async {
     final paths = <String>[];
     for (final entry in files.entries) {
@@ -65,6 +68,7 @@ class ContentOffer implements IncomingRequest {
       await file.writeAsBytes(entry.value);
       paths.add(file.path);
     }
+    await writeReceiveCompletion(completionPath, paths);
     return paths;
   }
 

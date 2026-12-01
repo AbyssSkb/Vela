@@ -90,6 +90,7 @@ class TextOffer implements IncomingRequest {
   Future<String> receiveFile({
     required String directory,
     required TransferJob job,
+    String? completionPath,
   }) async {
     receives++;
     final transfer = job as SlotJob;
@@ -98,6 +99,7 @@ class TextOffer implements IncomingRequest {
     try {
       if (receiveGate != null) await receiveGate!.future;
       await file.writeAsString('message');
+      await writeReceiveCompletion(completionPath, [file.path]);
       return file.path;
     } finally {
       transfer.finish();

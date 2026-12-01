@@ -45,7 +45,7 @@ pub(super) async fn receive_file_contents_and_checksum(
     buf: &mut [u8],
     progress: &Mutex<(u64, u64)>,
     last_report: &mut (u64, tokio::time::Instant),
-) -> Result<()> {
+) -> Result<[u8; 32]> {
     let mut remaining = size;
     let mut hash = Sha256::new();
     while remaining > 0 {
@@ -72,7 +72,7 @@ pub(super) async fn receive_file_contents_and_checksum(
         bail!("file checksum mismatch")
     }
     file.flush().await?;
-    Ok(())
+    Ok(expected)
 }
 
 pub(super) async fn create_unique_destination(

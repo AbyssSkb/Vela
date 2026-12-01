@@ -104,9 +104,52 @@ void main() {
           expect(await File(paths.first).readAsString(), 'first');
           expect(await File(paths.last).readAsString(), 'second');
         }
+        // Even if cancellation follows an ambiguous provider failure, retain
+        // the private copy; the provider may have failed to roll back.
+        var cancelled = false;
+        messenger.setMockMethodCallHandler(storageChannel, (_) async {
+          cancelled = true;
+          throw PlatformException(code: 'storage');
+        });
+        final uncertain = await storage.finishReceive(
+          paths,
+          publishFromStaging: true,
+          isCancelled: () => cancelled,
+        );
+        expect(uncertain.savedPrivately, isTrue);
+        expect(await File(paths.first).readAsString(), 'first');
+        expect(await File(paths.last).readAsString(), 'second');
       },
     );
 
+    test(
+      'published references are committed before staged data is deleted',
+      () async {
+        messenger.setMockMethodCallHandler(
+          storageChannel,
+          (_) async => [
+            {'path': 'content://downloads/1', 'name': 'first'},
+            {'path': 'content://downloads/2', 'name': 'second'},
+          ],
+        );
+        final result = await storage.finishReceive(
+          paths,
+          publishFromStaging: true,
+          isCancelled: () => false,
+          beforePublishCleanup: (files) async {
+            expect(files.map((file) => file.reference), [
+              'content://downloads/1',
+              'content://downloads/2',
+            ]);
+            expect(await File(paths.first).exists(), isTrue);
+            throw StateError('journal write failed');
+          },
+        );
+        expect(result.savedPrivately, isTrue);
+        expect(await File(paths.first).exists(), isTrue);
+        expect(await File(paths.last).exists(), isTrue);
+      },
+    );
     for (final alreadyCancelled in [true, false]) {
       test(
         'removes staging on cancellation ${alreadyCancelled ? 'before' : 'during'} publication',

@@ -54,6 +54,8 @@ The receiving device asks for approval by default. You can enable automatic acce
 - **Folders.** Open the received `.vela-folder.zip` record and choose **Restore folder** yourself. A folder archive supports up to 16 GiB uncompressed, 10,000 entries, and 64 levels of nesting. Use regular files and directories within the folder.
 - **Remove a record.** Select the entries in **Received**, including from search results. You can clear a record and keep its file, or delete both.
 
+If Vela closes after receiving verified data but before recording it, reopening Vela attempts to restore the missing entry in **Received**. On Android, an interrupted save to Downloads or a document provider may instead be restored from Vela's private copy. Vela does not automatically publish another copy or replace the clipboard during recovery. Check the receiving device before repeating a transfer whose final result was interrupted. Recovery covers application interruption, not sudden power loss or externally removed files.
+
 ## Receive in the background
 
 Background receiving is on by default. Open **Settings → Receiving** to check this device and find the relevant system settings.

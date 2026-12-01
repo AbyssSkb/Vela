@@ -428,6 +428,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   int _dropsInProgress = 0;
   bool dropHover = false;
   late final historyStore = TransferHistoryStore(widget.profile);
+  bool _receiveRecoveryScanned = false;
 
   bool get _updateBusy =>
       !canRestartNode ||
@@ -1371,6 +1372,33 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       final n = ready.node;
       final p = ready.preferences;
       historyStore.load(p);
+      if (!_receiveRecoveryScanned) {
+        try {
+          final recovery = await recoverReceivedContent(
+            profile: widget.profile,
+            history: historyStore,
+            storage: receivedStorage,
+          );
+          _receiveRecoveryScanned = true;
+          if (mounted && (recovery.recovered > 0 || recovery.failed)) {
+            final message = recovery.failed
+                ? t.historySaveFailed
+                : recovery.savedPrivately
+                ? t.savedPrivately
+                : t.savedFile;
+            _message(
+              message,
+              kind: recovery.failed ? NoticeKind.error : NoticeKind.info,
+              actionLabel: t.viewHistory,
+              onAction: () => _showHistory(),
+            );
+          }
+        } catch (error) {
+          debugPrint('Could not scan receive recovery: ${error.runtimeType}');
+          if (mounted) _message(t.historySaveFailed, kind: NoticeKind.error);
+        }
+        if (!mounted || shuttingDown || !identical(node, n)) return;
+      }
       final storedView = p.getString('device_view_${widget.profile}');
       _recordDiagnostic('startup_complete_begin');
       setState(() {
@@ -1828,6 +1856,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         contentName: contentName,
         senderName: senderName,
         batchId: batchId,
+        expectedCount: kind == TransferKind.batch ? info.files.length : 1,
         history: historyStore,
         storage: receivedStorage,
         stillAuthorized: stillAuthorized,

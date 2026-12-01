@@ -120,12 +120,14 @@ abstract class RustLibApi extends BaseApi {
     required IncomingRequest that,
     required String directory,
     required TransferJob job,
+    String? completionPath,
   });
 
   Future<List<String>> crateApiNodeIncomingRequestReceiveFiles({
     required IncomingRequest that,
     required String directory,
     required TransferJob job,
+    String? completionPath,
   });
 
   Future<void> crateApiNodeIncomingRequestWaitForConnectionClose({
@@ -586,6 +588,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required IncomingRequest that,
     required String directory,
     required TransferJob job,
+    String? completionPath,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -600,6 +603,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             job,
             serializer,
           );
+          sse_encode_opt_String(completionPath, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -612,7 +616,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiNodeIncomingRequestReceiveFileConstMeta,
-        argValues: [that, directory, job],
+        argValues: [that, directory, job, completionPath],
         apiImpl: this,
       ),
     );
@@ -621,7 +625,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiNodeIncomingRequestReceiveFileConstMeta =>
       const TaskConstMeta(
         debugName: "IncomingRequest_receive_file",
-        argNames: ["that", "directory", "job"],
+        argNames: ["that", "directory", "job", "completionPath"],
       );
 
   @override
@@ -629,6 +633,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required IncomingRequest that,
     required String directory,
     required TransferJob job,
+    String? completionPath,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -643,6 +648,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             job,
             serializer,
           );
+          sse_encode_opt_String(completionPath, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -655,7 +661,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiNodeIncomingRequestReceiveFilesConstMeta,
-        argValues: [that, directory, job],
+        argValues: [that, directory, job, completionPath],
         apiImpl: this,
       ),
     );
@@ -664,7 +670,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiNodeIncomingRequestReceiveFilesConstMeta =>
       const TaskConstMeta(
         debugName: "IncomingRequest_receive_files",
-        argNames: ["that", "directory", "job"],
+        argNames: ["that", "directory", "job", "completionPath"],
       );
 
   @override
@@ -3258,19 +3264,23 @@ class IncomingRequestImpl extends RustOpaque implements IncomingRequest {
   Future<String> receiveFile({
     required String directory,
     required TransferJob job,
+    String? completionPath,
   }) => RustLib.instance.api.crateApiNodeIncomingRequestReceiveFile(
     that: this,
     directory: directory,
     job: job,
+    completionPath: completionPath,
   );
 
   Future<List<String>> receiveFiles({
     required String directory,
     required TransferJob job,
+    String? completionPath,
   }) => RustLib.instance.api.crateApiNodeIncomingRequestReceiveFiles(
     that: this,
     directory: directory,
     job: job,
+    completionPath: completionPath,
   );
 
   Future<void> waitForConnectionClose() => RustLib.instance.api
@@ -3379,12 +3389,16 @@ class VelaNodeImpl extends RustOpaque implements VelaNode {
       .api
       .crateApiNodeVelaNodeAddRelay(that: this, url: url, token: token);
 
+  /// Create a cancellable request after `begin_pairing` isolates the old session.
+  /// After the handshake, persist/sync trust before calling `end_pairing`.
   Future<OutgoingPairing> beginOutgoingPairing({required String peerId}) =>
       RustLib.instance.api.crateApiNodeVelaNodeBeginOutgoingPairing(
         that: this,
         peerId: peerId,
       );
 
+  /// Isolate the old trusted session before creating or accepting a pairing request.
+  /// This changes local trust state; it does not perform a network handshake.
   Future<void> beginPairing({required String peerId}) => RustLib.instance.api
       .crateApiNodeVelaNodeBeginPairing(that: this, peerId: peerId);
 
@@ -3411,6 +3425,8 @@ class VelaNodeImpl extends RustOpaque implements VelaNode {
   int diagnosticsTotalRelayCount() => RustLib.instance.api
       .crateApiNodeVelaNodeDiagnosticsTotalRelayCount(that: this);
 
+  /// Leave isolation and cancel the request, on success or failure.
+  /// A successful handshake must first be persisted and synced with `replace_trusted_peers`.
   Future<void> endPairing({required String peerId}) => RustLib.instance.api
       .crateApiNodeVelaNodeEndPairing(that: this, peerId: peerId);
 

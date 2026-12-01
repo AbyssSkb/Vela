@@ -50,11 +50,13 @@ abstract class IncomingRequest implements RustOpaqueInterface {
   Future<String> receiveFile({
     required String directory,
     required TransferJob job,
+    String? completionPath,
   });
 
   Future<List<String>> receiveFiles({
     required String directory,
     required TransferJob job,
+    String? completionPath,
   });
 
   Future<void> waitForConnectionClose();
@@ -89,8 +91,12 @@ abstract class TransferJob implements RustOpaqueInterface {
 abstract class VelaNode implements RustOpaqueInterface {
   Future<String> addRelay({required String url, String? token});
 
+  /// Create a cancellable request after `begin_pairing` isolates the old session.
+  /// After the handshake, persist/sync trust before calling `end_pairing`.
   Future<OutgoingPairing> beginOutgoingPairing({required String peerId});
 
+  /// Isolate the old trusted session before creating or accepting a pairing request.
+  /// This changes local trust state; it does not perform a network handshake.
   Future<void> beginPairing({required String peerId});
 
   Future<DeviceInfo> checkPeer({required String peerId});
@@ -107,6 +113,8 @@ abstract class VelaNode implements RustOpaqueInterface {
 
   int diagnosticsTotalRelayCount();
 
+  /// Leave isolation and cancel the request, on success or failure.
+  /// A successful handshake must first be persisted and synced with `replace_trusted_peers`.
   Future<void> endPairing({required String peerId});
 
   String id();
