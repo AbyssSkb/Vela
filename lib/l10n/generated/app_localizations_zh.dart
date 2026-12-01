@@ -716,6 +716,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backgroundServiceReady => '接收服务运行中';
 
   @override
+  String get backgroundNetworkBlocked => '联网受限';
+
+  @override
   String get settingsTroubleshooting => '故障排查';
 
   @override

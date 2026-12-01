@@ -187,6 +187,7 @@ class AppChannels(private val context: VelaApplication) {
                     mapOf(
                         "running" to ReceivingService.running,
                         "nodeReady" to context.nodeReady,
+                        "networkBlocked" to context.networkBlocked,
                         "notifications" to
                             (NotificationManagerCompat.from(context)
                                 .areNotificationsEnabled() &&

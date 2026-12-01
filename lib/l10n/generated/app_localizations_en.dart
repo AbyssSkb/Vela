@@ -766,6 +766,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backgroundServiceReady => 'Service running';
 
   @override
+  String get backgroundNetworkBlocked => 'Network access restricted';
+
+  @override
   String get settingsTroubleshooting => 'Troubleshooting';
 
   @override

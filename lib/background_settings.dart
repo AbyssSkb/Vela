@@ -62,6 +62,7 @@ enum BackgroundReceiving {
           recoverySettings(status) != null ||
               status['running'] == false ||
               status['nodeReady'] == false ||
+              status['networkBlocked'] == true ||
               _lowPowerStandbyRestricts(status),
         macKeepAwake => status['active'] == false,
         desktopTray => status['trayAvailable'] == false,
@@ -85,6 +86,11 @@ enum BackgroundReceiving {
       true when status['running'] == true => t.backgroundTrayReady,
       _ => t.unknown,
     },
+    (androidService, true)
+        when status['running'] == true &&
+            status['nodeReady'] == true &&
+            status['networkBlocked'] == true =>
+      t.backgroundNetworkBlocked,
     (androidService, true) => switch (recoverySettings(status)) {
       'battery' => t.backgroundCheckBattery,
       'battery_exemption' => t.backgroundBatteryLimitsLockedReceiving,
@@ -273,7 +279,11 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
         (status['running'] == false || status['nodeReady'] == false);
     final needsAttention = setting.needsAttention(enabled, status);
     final detail =
-        enabled == null || (needsAttention && (recovery == null || needsRetry))
+        enabled == null ||
+            (needsAttention &&
+                (recovery == null ||
+                    needsRetry ||
+                    status['networkBlocked'] == true))
         ? summary
         : null;
     final restricted = status['restricted'] == true;
