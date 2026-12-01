@@ -31,9 +31,13 @@
    or an installer is needed. Verify the checks cover the exact PR head, fix
    regressions within scope, and follow the checks to completion. Squash each PR
    into one commit on `main` once required checks and verification pass and the
-   PR remains in scope. Merge stacked PRs from the bottom up. Ask for input if
-   a required check or squash merge is blocked, or a decision changes the scope.
-   Direct pushes to `main` and force-pushes require explicit permission.
+   PR remains in scope. Merge stacked PRs from the bottom up. Use
+   `gh pr merge --squash --delete-branch` to remove the local and remote PR
+   branches on merge. If merging elsewhere, clean up the local branch after
+   confirming the PR is merged and its head includes all local commits.
+   Ask for input if a required check or squash merge is blocked, or a decision
+   changes the scope. Direct pushes to `main` and force-pushes require explicit
+   permission.
 
 5. **Report what was verified.** Include the PR, commit hashes, local checks,
    GitHub Actions links and outcomes when run, and any remaining device checks.
