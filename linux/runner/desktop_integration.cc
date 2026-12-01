@@ -10,6 +10,7 @@
 #include <string>
 
 #include "clipboard_files.h"
+#include "clipboard_image.h"
 #include "desktop_entry.h"
 #include "updater.h"
 #include "../../shared/desktop/tray_activity.h"
@@ -482,22 +483,56 @@ class DesktopIntegration {
       return;
     }
     if (strcmp(method, "image") == 0) {
-      g_autoptr(GdkPixbuf) image = gtk_clipboard_wait_for_image(clipboard);
-      if (image == nullptr) {
+      GdkAtom* offered = nullptr;
+      gint offered_count = 0;
+      if (!gtk_clipboard_wait_for_targets(clipboard, &offered, &offered_count)) {
         fl_method_call_respond_success(call, nullptr, nullptr);
         return;
       }
-      g_autofree gchar* buffer = nullptr;
-      gsize length = 0;
-      g_autoptr(GError) error = nullptr;
-      if (!gdk_pixbuf_save_to_buffer(image, &buffer, &length, "png", &error,
-                                    nullptr)) {
-        fl_method_call_respond_error(call, "clipboard", "Cannot encode image",
-                                     nullptr, nullptr);
+      g_autofree GdkAtom* offered_storage = offered;
+      auto* image_types = gtk_target_list_new(nullptr, 0);
+      gtk_target_list_add_image_targets(image_types, 0, FALSE);
+      gint supported_count = 0;
+      auto* supported = gtk_target_table_new_from_list(image_types, &supported_count);
+      gtk_target_list_unref(image_types);
+      GdkAtom selected = GDK_NONE;
+      for (gint i = 0; i < supported_count && selected == GDK_NONE; ++i) {
+        auto target = gdk_atom_intern(supported[i].target, FALSE);
+        for (gint j = 0; j < offered_count; ++j) {
+          if (offered_storage[j] == target) {
+            selected = target;
+            break;
+          }
+        }
+      }
+      gtk_target_table_free(supported, supported_count);
+      if (selected == GDK_NONE) {
+        fl_method_call_respond_success(call, nullptr, nullptr);
         return;
       }
-      g_autoptr(FlValue) value = fl_value_new_uint8_list(
-          reinterpret_cast<const uint8_t*>(buffer), length);
+      g_autoptr(GtkSelectionData) selection =
+          gtk_clipboard_wait_for_contents(clipboard, selected);
+      const gint length = selection != nullptr ? gtk_selection_data_get_length(selection) : -1;
+      if (length <= 0 || gtk_selection_data_get_format(selection) != 8) {
+        fl_method_call_respond_error(call, "clipboard", "Cannot read clipboard image", nullptr, nullptr);
+        return;
+      }
+      g_autoptr(GError) error = nullptr;
+      g_autoptr(GdkPixbuf) image = VelaDecodeClipboardImage(
+          gtk_selection_data_get_data(selection), static_cast<gsize>(length), &error);
+      if (image == nullptr) {
+        fl_method_call_respond_error(call, "clipboard", error->message, nullptr, nullptr);
+        return;
+      }
+      g_clear_pointer(&selection, gtk_selection_data_free);
+      g_autoptr(GBytes) png = VelaEncodeClipboardImage(image, &error);
+      if (png == nullptr) {
+        fl_method_call_respond_error(call, "clipboard", error->message, nullptr, nullptr);
+        return;
+      }
+      gsize png_length = 0;
+      const auto* data = static_cast<const uint8_t*>(g_bytes_get_data(png, &png_length));
+      g_autoptr(FlValue) value = fl_value_new_uint8_list(data, png_length);
       fl_method_call_respond_success(call, value, nullptr);
       return;
     }
@@ -560,17 +595,10 @@ class DesktopIntegration {
                                    nullptr, nullptr);
       return;
     }
-    g_autoptr(GdkPixbufLoader) loader = gdk_pixbuf_loader_new();
     g_autoptr(GError) error = nullptr;
-    auto loaded = gdk_pixbuf_loader_write(loader, fl_value_get_uint8_list(bytes),
-                                          fl_value_get_length(bytes), &error);
-    if (loaded) {
-      loaded = gdk_pixbuf_loader_close(loader, &error);
-    } else {
-      gdk_pixbuf_loader_close(loader, nullptr);
-    }
-    auto* image = gdk_pixbuf_loader_get_pixbuf(loader);
-    if (!loaded || image == nullptr) {
+    g_autoptr(GdkPixbuf) image = VelaDecodeClipboardImage(
+        fl_value_get_uint8_list(bytes), fl_value_get_length(bytes), &error);
+    if (image == nullptr) {
       fl_method_call_respond_error(
           call, "clipboard", error == nullptr ? "Cannot decode image" : error->message,
           nullptr, nullptr);
