@@ -21,11 +21,14 @@
    commit pending if you cannot safely isolate the task's changes.
 
 4. **Deliver one logical change per PR.** Unless the user limits the task, use
-   a dedicated `codex/*` branch for each independently reviewable change. Keep
-   its implementation, regression tests, and required generated files or
-   lockfile updates in the same PR. Target `main` for independent PRs and stack
-   dependent PRs. Verify the outgoing commit range and push only authorized
-   commits.
+   a dedicated branch for each independently reviewable change. Name it
+   `<type>/<short-kebab-case-description>`, using the Conventional Commits
+   types below (e.g. `fix/android-activity-lifecycle`, `refactor/app-runtime`,
+   `feat/receive-recovery`, `ci/release-validation`). Do not use agent- or
+   tool-specific prefixes. Keep its implementation, regression tests, and
+   required generated files or lockfile updates in the same PR. Target `main`
+   for independent PRs and stack dependent PRs. Verify the outgoing commit
+   range and push only authorized commits.
    Follow [CI](.github/workflows/ci.yml) and use
    [Installation packages](.github/workflows/build.yml) when native compilation
    or an installer is needed. Verify the checks cover the exact PR head, fix

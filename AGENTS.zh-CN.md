@@ -8,7 +8,7 @@
 
 3. **及时提交每项逻辑变更。** 适用的本地检查通过后，在开始下一项改动或报告完成前提交。需要时可以做中间提交。只暂存本任务的文件或代码块，并用 `git diff --cached` 和 `git diff --cached --check` 审阅实际将要提交的内容。保留无关的暂存改动。如果无法安全分离本任务的改动，先保留为待提交状态。
 
-4. **每个 PR 交付一项逻辑变更。** 除非用户限制范围，每项可独立审阅的改动用单独的 `codex/*` 分支。实现、回归测试、必需的生成文件和锁文件更新进入同一个 PR。独立 PR 指向 `main`，有依赖时叠放在前置 PR 上。核对待推送的提交范围，只推送已授权的提交。
+4. **每个 PR 交付一项逻辑变更。** 除非用户限制范围，每项可独立审阅的改动使用单独分支。分支名采用 `<type>/<short-kebab-case-description>` 格式，类型沿用下文的 Conventional Commits 类型，例如 `fix/android-activity-lifecycle`、`refactor/app-runtime`、`feat/receive-recovery`、`ci/release-validation`。不使用特定智能体或开发工具的前缀。实现、回归测试、必需的生成文件和锁文件更新进入同一个 PR。独立 PR 指向 `main`，有依赖时叠放在前置 PR 上。核对待推送的提交范围，只推送已授权的提交。
 
    跟进 CI，需要原生编译或安装包时使用安装包工作流。核实检查覆盖 PR 的实际 head，在任务范围内修复回归并跟进到检查结束。所需检查和验证通过后，如果 PR 仍在范围内，将它 squash 为 `main` 上的一次提交。叠放的 PR 从最底层开始合并。使用 `gh pr merge --squash --delete-branch` 在合并后同时清理本地和远端 PR 分支。如果通过其他方式合并，确认 PR 已合并且其 head 包含本地分支的全部提交后，再清理本地分支。如果必需检查或 squash 合并受阻，或遇到会改变范围的决定，请征求用户意见。直接推送 `main` 和强制推送需要明确授权。 [CI](.github/workflows/ci.yml) · [安装包工作流](.github/workflows/build.yml)
 
