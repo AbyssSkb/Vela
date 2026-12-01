@@ -458,6 +458,8 @@
   "backgroundLoginApproval": "Allow launch at login in System Settings",
   "backgroundOpenLoginSettings": "Open Login Items",
   "backgroundLoginFailed": "Could not change launch at login.",
+  "backgroundWindowsStartupSettings": "Open Startup Apps",
+  "backgroundWindowsStartupRegistered": "Registered with Windows. Check Startup Apps to make sure Vela is allowed to launch.",
   "sendText": "Send text",
   "enterText": "Type or paste text",
   "folder": "Folder",

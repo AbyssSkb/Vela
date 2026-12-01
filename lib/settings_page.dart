@@ -486,9 +486,34 @@ class _SettingsPageState extends State<SettingsPage>
                 Icons.login_rounded,
                 t.backgroundLogin,
                 backgroundStatus['loginStatus'] == 'enabled' ||
+                    backgroundStatus['loginStatus'] == 'registered' ||
                     backgroundStatus['loginStatus'] == 'requiresApproval',
                 changingSystemSetting ? null : _toggleLogin,
               ),
+              if (defaultTargetPlatform == TargetPlatform.windows) ...[
+                divider(),
+                row(
+                  Icons.settings_outlined,
+                  t.backgroundWindowsStartupSettings,
+                  () => _openSystemSettings('login'),
+                ),
+                if (backgroundStatus['loginStatus'] == 'registered')
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(52, 0, 16, 12),
+                    child: Text(
+                      t.backgroundWindowsStartupRegistered,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  )
+                else if (backgroundStatus['loginStatus'] == 'unknown')
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(52, 0, 16, 12),
+                    child: Text(
+                      t.backgroundUnknown,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+              ],
             ],
             if (isMac) ...[
               divider(),

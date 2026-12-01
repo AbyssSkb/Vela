@@ -993,6 +993,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backgroundLoginFailed => 'Could not change launch at login.';
 
   @override
+  String get backgroundWindowsStartupSettings => 'Open Startup Apps';
+
+  @override
+  String get backgroundWindowsStartupRegistered =>
+      'Registered with Windows. Check Startup Apps to make sure Vela is allowed to launch.';
+
+  @override
   String get sendText => 'Send text';
 
   @override

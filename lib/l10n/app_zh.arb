@@ -448,6 +448,8 @@
   "backgroundLoginApproval": "请在系统设置中允许登录启动",
   "backgroundOpenLoginSettings": "打开登录项设置",
   "backgroundLoginFailed": "无法更改登录启动。",
+  "backgroundWindowsStartupSettings": "打开启动应用设置",
+  "backgroundWindowsStartupRegistered": "已向 Windows 注册。请在启动应用设置中确认是否允许 Vela 登录时启动。",
   "sendText": "发送文字",
   "enterText": "输入或粘贴文字",
   "folder": "文件夹",
