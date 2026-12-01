@@ -231,7 +231,6 @@ void main() {
         await waitForHome(tester, () => accept.evaluate().isNotEmpty);
         expect(notifications, 0);
         await tester.tap(accept);
-        await tester.pumpAndSettle();
         await waitForHome(tester, () => offer.receives == 1);
         final dynamic home = tester.state(find.byType(HomePage));
         await waitForHome(tester, () => !home.contentOperationActive);
