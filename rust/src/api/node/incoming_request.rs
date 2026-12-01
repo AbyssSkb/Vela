@@ -135,7 +135,8 @@ impl IncomingRequest {
         }
         tokio::time::timeout(std::time::Duration::from_secs(2), send.write_u8(1))
             .await
-            .context("acceptance timed out")??;
+            .map_err(|_| FailureCode::Timeout.error("acceptance timed out"))?
+            .map_err(|error| FailureCode::Network.error(error))?;
         Ok(())
     }
 
@@ -321,11 +322,21 @@ async fn persist_completion(
         use std::io::Write;
         let path = Path::new(&completion_path);
         let parent = path.parent().context("missing receipt directory")?;
-        let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-        serde_json::to_writer(temporary.as_file_mut(), &files)?;
-        temporary.as_file_mut().flush()?;
-        temporary.as_file().sync_all()?;
-        temporary.persist_noclobber(path)?;
+        let mut temporary = tempfile::NamedTempFile::new_in(parent)
+            .map_err(|error| FailureCode::SaveFailed.io(error, "cannot create receive marker"))?;
+        serde_json::to_writer(temporary.as_file_mut(), &files)
+            .map_err(|error| FailureCode::SaveFailed.error(error))?;
+        temporary
+            .as_file_mut()
+            .flush()
+            .map_err(|error| FailureCode::SaveFailed.io(error, "cannot flush receive marker"))?;
+        temporary
+            .as_file()
+            .sync_all()
+            .map_err(|error| FailureCode::SaveFailed.io(error, "cannot sync receive marker"))?;
+        temporary.persist_noclobber(path).map_err(|error| {
+            FailureCode::SaveFailed.io(error.error, "cannot commit receive marker")
+        })?;
         Ok(())
     })
     .await?

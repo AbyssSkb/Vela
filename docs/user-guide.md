@@ -49,6 +49,8 @@ Check the destination before sending. If device names match, Vela adds a code to
 
 Vela handles one transfer at a time. In Vela, you can watch progress or cancel the transfer. The send result briefly appears at the bottom of the screen. After a failure you can retry with the same content, choose another device, or discard the send.
 
+If the sender cannot confirm the final receipt, Vela reports an unknown transfer result instead of a definite failure. Check the receiver's history and saved files before choosing to send the same content again.
+
 ## Receive and find content
 
 The receiving device asks for approval by default. You can enable automatic acceptance in **Settings → Receiving**.

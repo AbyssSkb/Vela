@@ -355,6 +355,34 @@ class AppLocalizationsEn extends AppLocalizations {
   String get saveFailed => 'Could not save the file. Check storage space.';
 
   @override
+  String get transferPermissionDenied =>
+      'Access denied. Check file and folder permissions before trying again.';
+
+  @override
+  String get transferStorageFull =>
+      'Not enough storage space. Free space on the affected device before trying again.';
+
+  @override
+  String get transferSourceChanged =>
+      'The source file changed or is unavailable. Select it again.';
+
+  @override
+  String get transferNetworkFailed =>
+      'Connection interrupted. Check both devices and the network, then try again.';
+
+  @override
+  String get transferTimedOut =>
+      'Transfer timed out. Check that the other device is open and connected.';
+
+  @override
+  String get transferNodeClosed =>
+      'Vela stopped before the transfer finished. Reopen it and try again.';
+
+  @override
+  String get transferResultUnknown =>
+      'Transfer result could not be confirmed. Check the receiving device before sending again.';
+
+  @override
   String get emptyClipboard => 'There is nothing to send on the clipboard.';
 
   @override

@@ -698,6 +698,48 @@ abstract class AppLocalizations {
   /// **'Could not save the file. Check storage space.'**
   String get saveFailed;
 
+  /// No description provided for @transferPermissionDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Access denied. Check file and folder permissions before trying again.'**
+  String get transferPermissionDenied;
+
+  /// No description provided for @transferStorageFull.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough storage space. Free space on the affected device before trying again.'**
+  String get transferStorageFull;
+
+  /// No description provided for @transferSourceChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The source file changed or is unavailable. Select it again.'**
+  String get transferSourceChanged;
+
+  /// No description provided for @transferNetworkFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection interrupted. Check both devices and the network, then try again.'**
+  String get transferNetworkFailed;
+
+  /// No description provided for @transferTimedOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer timed out. Check that the other device is open and connected.'**
+  String get transferTimedOut;
+
+  /// No description provided for @transferNodeClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'Vela stopped before the transfer finished. Reopen it and try again.'**
+  String get transferNodeClosed;
+
+  /// No description provided for @transferResultUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer result could not be confirmed. Check the receiving device before sending again.'**
+  String get transferResultUnknown;
+
   /// No description provided for @emptyClipboard.
   ///
   /// In en, this message translates to:

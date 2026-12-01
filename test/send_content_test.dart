@@ -445,6 +445,55 @@ void main() {
     );
   });
 
+  testWidgets(
+    'an unknown send result requires explicit confirmation before retrying',
+    (tester) async {
+      final node = RecordingNode()
+        ..nextFailure = '[vela:result_unknown] receipt lost';
+      await withHomeTestEnvironment(
+        tester,
+        devices: devices,
+        api: fakes.FakeRustApi(node),
+        run: (_) async {
+          await openHome(tester);
+          await tester.tap(find.byKey(const ValueKey('send-text')));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.enterText(find.byType(TextField), 'Check before retry');
+          await tester.pump();
+          await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+          await choosePhone(tester);
+          final retry = find.byKey(const ValueKey('retry-send'));
+          await waitForHome(tester, () => retry.evaluate().isNotEmpty);
+          expect(
+            find.text(
+              'Transfer result could not be confirmed. Check the receiving device before sending again.',
+            ),
+            findsOneWidget,
+          );
+          expect(find.textContaining("Couldn't send"), findsNothing);
+          final prepared = File(node.attemptedPath!);
+          expect(prepared.existsSync(), isTrue);
+          await tester.tap(retry);
+          await finishTransition(tester);
+          final confirm = find.byKey(const ValueKey('confirm-unknown-retry'));
+          expect(confirm, findsOneWidget);
+          expect(node.sentText, isNull);
+          await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+          await finishTransition(tester);
+          expect(node.sentText, isNull);
+          expect(prepared.existsSync(), isTrue);
+          await tester.tap(retry);
+          await finishTransition(tester);
+          await tester.tap(confirm);
+          await waitForSend(tester);
+          expect(node.sentText, 'Check before retry');
+          expect(prepared.existsSync(), isFalse);
+        },
+      );
+    },
+  );
+
   testWidgets('explicit decline closes the send and preserves the result', (
     tester,
   ) async {

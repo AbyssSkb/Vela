@@ -58,6 +58,13 @@ Future<void> main() async {
     'declined': TransferFailure.declined,
     'save_failed': TransferFailure.saveFailed,
     'pairing_declined': TransferFailure.pairingDeclined,
+    'permission_denied': TransferFailure.permissionDenied,
+    'storage_full': TransferFailure.storageFull,
+    'source_changed': TransferFailure.sourceChanged,
+    'network': TransferFailure.network,
+    'timeout': TransferFailure.timeout,
+    'node_closed': TransferFailure.nodeClosed,
+    'result_unknown': TransferFailure.resultUnknown,
   }.entries) {
     check(
       classifyTransferFailure(
@@ -71,6 +78,14 @@ Future<void> main() async {
     classifyTransferFailure(Exception('transfer declined')) ==
         TransferFailure.unknown,
     'Human-readable text is not an error code',
+  );
+  check(
+    classifyTransferFailure(
+          Exception('platform error'),
+          platformCode: 'permission',
+        ) ==
+        TransferFailure.permissionDenied,
+    'Native permission errors have the same category',
   );
 
   final content = MemoryContent();
