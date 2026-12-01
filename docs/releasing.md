@@ -12,7 +12,7 @@ Start when the maintainer asks to ship. Read the changes since the previous publ
 - After the first stable release, increment the patch version for compatible fixes and the minor version for a feature milestone. Explain compatibility breaks and migration in the release notes.
 - Use a build number in `1..65535` greater than every published Vela build. A candidate written as `0.1.0-beta.3+8` in `pubspec.yaml` uses the tag `v0.1.0-beta.3`.
 
-Public betas use the rolling `updates` feeds. Split stable and beta update channels before publishing the first stable build.
+The prerelease channel keeps the existing `updates` rolling feed so installed beta clients continue to work, including versions predating channel separation. Stable builds use `updates-stable` exclusively. Versions increase within each channel; build numbers increase across both. A stable publication does not change the beta feed, nor does a beta publication change the stable feed.
 
 ## Prepare and review the draft
 
@@ -31,9 +31,9 @@ Public betas use the rolling `updates` feeds. Split stable and beta update chann
 
 ## Publish the approved draft
 
-Run **Release** manually with the reviewed `tag`, `publish=true`, and the approved `approved_fingerprint`. The workflow checks the fingerprint, publishes the same draft and assets, then refreshes the rolling `updates` feeds. Open the public version and check that the feeds point to it.
+Run **Release** manually with the reviewed `tag`, `publish=true`, and the approved `approved_fingerprint`. The workflow checks the fingerprint, publishes the same draft and assets, then refreshes the corresponding beta (`updates`) or stable (`updates-stable`) feed. Open the public version and check that its channel points to it.
 
-If the version is public and refreshing the feeds failed, rerun with the same tag and approved fingerprint. Publication verifies every manifest against the pinned key and the versioned asset's target, build, URL, size, and SHA-256, then checks each rolling feed after uploading; refreshing multiple feeds is not atomic. Publish a new version and tag to replace a broken installer.
+If the version is public and refreshing the feeds failed, rerun with the same tag and approved fingerprint while it is still the latest version in its own channel. Publication verifies every manifest against the pinned key and the versioned asset's target, build, URL, size, and SHA-256, then checks each rolling feed after uploading; refreshing multiple feeds is not atomic. Publish a new version and tag to replace a broken installer.
 
 ## Workflows
 

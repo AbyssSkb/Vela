@@ -31,8 +31,9 @@ def tag_commit(repo: str, tag: str) -> str:
 
 def check_version(repo: str, tag: str, version: dict) -> None:
     public_tags = gh("api", "--paginate", f"repos/{repo}/releases?per_page=100",
-                     "--jq", ".[] | select(.draft == false) | .tag_name")
-    for published_tag in public_tags.splitlines():
+                     "--jq", ".[] | select(.draft == false) | .tag_name").splitlines()
+    already_published = tag in public_tags
+    for published_tag in public_tags:
         if published_tag == tag or not re.fullmatch(r"v[0-9][0-9A-Za-z.-]*", published_tag):
             continue
         pubspec = gh("api", "--method", "GET", "-H", "Accept: application/vnd.github.raw+json",
@@ -40,9 +41,11 @@ def check_version(repo: str, tag: str, version: dict) -> None:
         published = parse_version(pubspec)
         if published["tag"] != published_tag:
             raise ValueError(f"Published tag {published_tag} does not match its pubspec.yaml")
-        if (version["build"] <= published["build"] or
-                precedence(version["version"]) <= precedence(published["version"])):
-            raise ValueError(f"Version and build must increase beyond {published_tag}+{published['build']}")
+        same_channel = version["prerelease"] == published["prerelease"]
+        if version["build"] <= published["build"] and (not already_published or same_channel):
+            raise ValueError(f"Build must increase beyond {published_tag}+{published['build']}")
+        if same_channel and precedence(version["version"]) <= precedence(published["version"]):
+            raise ValueError(f"Version must increase within its channel beyond {published_tag}")
 
 
 def draft_fingerprint(release: dict, commit: str) -> str:
@@ -148,13 +151,17 @@ def publish(repo: str, tag: str, version: dict, commit: str) -> None:
             raise ValueError("The release changed during verification")
         if current["isDraft"]:
             gh("release", "edit", tag, "--draft=false")
-        if not release_exists("updates"):
-            gh("release", "create", "updates", "--target", commit, "--prerelease", "--latest=false",
-               "--title", "Vela update feeds", "--notes",
+        # Preserve the installed beta clients' legacy feed URL. Stable clients
+        # never share that feed, and neither channel promotes the other.
+        channel = "updates" if version["prerelease"] else "updates-stable"
+        title = "Vela beta update feeds" if version["prerelease"] else "Vela stable update feeds"
+        if not release_exists(channel):
+            gh("release", "create", channel, "--target", commit, "--prerelease", "--latest=false",
+               "--title", title, "--notes",
                "Machine-readable update feeds. Download installers from a versioned Vela release.")
         # Publish the installers before the rolling feeds advertise them.
-        gh("release", "upload", "updates", *map(str, paths), "--clobber")
-        rolling = json.loads(gh("release", "view", "updates", "--json", "assets"))
+        gh("release", "upload", channel, *map(str, paths), "--clobber")
+        rolling = json.loads(gh("release", "view", channel, "--json", "assets"))
         rolling_assets = {asset["name"]: asset for asset in rolling["assets"]}
         for path in paths:
             asset = rolling_assets.get(path.name)

@@ -56,14 +56,15 @@ class ReleaseTests(unittest.TestCase):
                             for command in commands))
         self.assertTrue(any(command[:3] == ['release', 'upload', 'v1.2.3'] for command in commands))
         self.assertFalse(any(command[:2] == ['release', 'edit'] for command in commands))
-        self.assertFalse(any('updates' in command for command in commands))
+        self.assertFalse(any(any(argument.startswith('updates') for argument in command)
+                             for command in commands))
 
     def test_live_feeds_follow_completed_version_publication(self):
         result, commands = self.run_publication(publish=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         publish = next(i for i, command in enumerate(commands) if command[:2] == ['release', 'edit'])
         feeds, upload = next((i, command) for i, command in enumerate(commands)
-                             if command[:3] == ['release', 'upload', 'updates'])
+                             if command[:3] == ['release', 'upload', 'updates-stable'])
         self.assertLess(publish, feeds)
         self.assertFalse(any(command[:3] == ['release', 'upload', 'v1.2.3'] for command in commands))
         self.assertEqual({Path(argument).name for argument in upload[3:] if not argument.startswith('-')},
@@ -73,7 +74,7 @@ class ReleaseTests(unittest.TestCase):
         result, commands = self.run_publication(publish=True, change='already published')
         self.assertEqual(result.returncode, 0, result.stderr)
         mutations = [command[:3] for command in commands if command[1] in ('create', 'edit', 'upload')]
-        self.assertEqual(mutations, [['release', 'upload', 'updates']])
+        self.assertEqual(mutations, [['release', 'upload', 'updates-stable']])
 
     def test_review_verifies_assets_without_publishing(self):
         result, commands = self.run_publication(publish=True, verify_only=True)
@@ -96,7 +97,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('Rolling feed verification failed', result.stderr)
         self.assertTrue(any(command[:2] == ['release', 'edit'] for command in commands))
-        self.assertTrue(any(command[:3] == ['release', 'upload', 'updates'] for command in commands))
+        self.assertTrue(any(command[:3] == ['release', 'upload', 'updates-stable'] for command in commands))
 
     def test_older_versions_or_reused_build_numbers_cannot_be_released(self):
         for publish in (False, True):
@@ -106,7 +107,33 @@ class ReleaseTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(any(command[1] in ('create', 'edit', 'upload') for command in commands))
 
-    def run_publication(self, publish, *, change=None, prior='1.2.2+41', verify_only=False):
+    def test_beta_and_stable_publication_only_refresh_their_own_channel(self):
+        cases = (
+            ('1.2.3-beta.2', '1.2.3-beta.1+41', 'updates'),
+            ('1.2.3', '2.0.0-beta.1+41', 'updates-stable'),
+        )
+        for candidate, prior, channel in cases:
+            with self.subTest(channel=channel):
+                result, commands = self.run_publication(True, candidate=candidate, prior=prior)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                uploads = [command[2] for command in commands if command[:2] == ['release', 'upload']]
+                self.assertEqual(uploads, [channel])
+        result, _ = self.run_publication(True, candidate='1.2.3', prior='2.0.0-beta.1+42')
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_published_channel_refresh_can_retry_after_another_channel_advances(self):
+        result, commands = self.run_publication(
+            True, candidate='1.2.3-beta.2', prior='1.2.3+43', change='already published')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        mutations = [command[:3] for command in commands if command[1] in ('create', 'edit', 'upload')]
+        self.assertEqual(mutations, [['release', 'upload', 'updates']])
+        result, commands = self.run_publication(
+            True, candidate='1.2.3-beta.2', prior='1.2.3-beta.3+43', change='already published')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(any(command[1] in ('create', 'edit', 'upload') for command in commands))
+
+    def run_publication(self, publish, *, change=None, prior='1.2.2+41', verify_only=False,
+                        candidate='1.2.3'):
         source = Path(__file__).resolve().parent
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -114,10 +141,12 @@ class ReleaseTests(unittest.TestCase):
             scripts.mkdir(parents=True)
             for name in ('version.py', 'publish.sh', 'feeds.py', 'publication.py'):
                 shutil.copyfile(source / name, scripts / name)
-            (root / 'pubspec.yaml').write_text('version: 1.2.3+42\n')
+            tag = f'v{candidate}'
+            channel = 'updates' if '-' in candidate else 'updates-stable'
+            (root / 'pubspec.yaml').write_text(f'version: {candidate}+42\n')
             (root / 'bin').mkdir()
-            targets = required_artifacts('1.2.3')
-            packages = [*targets.values(), 'Vela-1.2.3-macos-arm64.dmg', 'Vela-1.2.3-macos-x64.dmg']
+            targets = required_artifacts(candidate)
+            packages = [*targets.values(), f'Vela-{candidate}-macos-arm64.dmg', f'Vela-{candidate}-macos-x64.dmg']
             manifests = [f'{target}.json' for target in targets]
             contents = {name: f'fixture {name}\n' for name in packages}
             key = root / 'signing.pem'
@@ -171,11 +200,12 @@ class ReleaseTests(unittest.TestCase):
                             'digest': 'sha256:' + hashlib.sha256(data.encode()).hexdigest()}
                            for i, (name, data) in enumerate(contents.items())],
                 'body': 'Reviewed release notes', 'id': 'release-id', 'isDraft': True,
-                'isPrerelease': False, 'name': 'Vela 1.2.3', 'tagName': 'v1.2.3',
+                'isPrerelease': '-' in candidate, 'name': f'Vela {candidate}', 'tagName': tag,
                 'targetCommitish': commit,
             }
             fixture = {'commit': commit, 'prior': prior, 'release': release if publish else None,
-                       'contents': contents, 'partial_feed_refresh': change == 'partial feed refresh'}
+                       'contents': contents, 'partial_feed_refresh': change == 'partial feed refresh',
+                       'rolling_channel': channel}
             (root / 'release.json').write_text(json.dumps(fixture))
             gh = root / 'bin' / 'gh'
             gh.write_text('#!/usr/bin/env python3\n' + dedent(r'''
@@ -191,13 +221,15 @@ class ReleaseTests(unittest.TestCase):
                 if args[:2] == ['api', '--paginate']:
                     print('v' + fixture['prior'].partition('+')[0])
                     print('updates')
+                    if fixture['release'] and not fixture['release']['isDraft']:
+                        print(tag)
                 elif any('/contents/pubspec.yaml' in argument for argument in args):
                     print(f"version: {fixture['prior']}")
                 elif any('/commits/' in argument for argument in args):
                     print(fixture['commit'])
                 elif args[:3] == ['release', 'view', tag] and fixture['release']:
                     print(json.dumps(fixture['release']))
-                elif args[:3] == ['release', 'view', 'updates'] and fixture.get('rolling_exists'):
+                elif args[:3] == ['release', 'view', fixture['rolling_channel']] and fixture.get('rolling_exists'):
                     print(json.dumps({'assets': fixture.get('rolling_assets', [])})
                           if '--json' in args else 'Vela update feeds')
                 elif args[:3] == ['release', 'download', tag]:
@@ -206,7 +238,7 @@ class ReleaseTests(unittest.TestCase):
                         patterns = [args[i + 1] for i, arg in enumerate(args) if arg == '--pattern']
                         if name in patterns or ('*.json' in patterns and name.endswith('.json')):
                             (directory / name).write_text(data)
-                elif args[:3] == ['release', 'upload', 'updates']:
+                elif args[:3] == ['release', 'upload', fixture['rolling_channel']]:
                     paths = [Path(argument) for argument in args[3:] if not argument.startswith('-')]
                     if fixture['partial_feed_refresh']:
                         paths.pop()
@@ -227,14 +259,14 @@ class ReleaseTests(unittest.TestCase):
             commands.touch()
             environment = os.environ | {
                 'PATH': str(root / 'bin') + os.pathsep + os.environ['PATH'],
-                'RUNNER_TEMP': str(root), 'GH_REPO': 'owner/Vela', 'TAG': 'v1.2.3',
+                'RUNNER_TEMP': str(root), 'GH_REPO': 'owner/Vela', 'TAG': tag,
                 'PUBLISH': str(publish).lower(), 'COMMANDS': str(commands),
                 'APPROVED_FINGERPRINT': '',
                 'VELA_UPDATE_PUBLIC_KEY': (base64.b64encode(bytes(32)).decode()
                                            if change == 'wrong key' else public_key(key)),
             }
             if publish and change != 'no approval':
-                reviewed = subprocess.run(['python3', str(scripts / 'publication.py'), 'fingerprint', 'v1.2.3'],
+                reviewed = subprocess.run(['python3', str(scripts / 'publication.py'), 'fingerprint', tag],
                                           cwd=root, env=environment, capture_output=True, text=True)
                 self.assertEqual(reviewed.returncode, 0, reviewed.stderr)
                 environment['APPROVED_FINGERPRINT'] = reviewed.stdout.strip()
@@ -249,7 +281,7 @@ class ReleaseTests(unittest.TestCase):
             elif change == 'moved tag':
                 fixture['commit'] = 'b' * 40
             (root / 'release.json').write_text(json.dumps(fixture))
-            command = (['python3', str(scripts / 'publication.py'), 'verify', 'v1.2.3']
+            command = (['python3', str(scripts / 'publication.py'), 'verify', tag]
                        if verify_only else ['bash', str(scripts / 'publish.sh')])
             result = subprocess.run(command, cwd=root, env=environment,
                                     capture_output=True, text=True)
@@ -280,7 +312,8 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(version["tag"], "v1.2.3-beta.1")
             self.assertEqual(version["windows"], "1.2.3.42")
             self.assertTrue(version["prerelease"])
-            for invalid in ("1.2.3", "1.2.3+0", "1.2.3+65536", "1.2.3+4;evil"):
+            for invalid in ("1.2.3", "1.2.3+0", "1.2.3+65536", "1.2.3+4;evil",
+                            "01.2.3+4", "1.2.3-beta..1+4", "1.2.3-beta.01+4", "1.2.3-+4"):
                 spec.write_text(f"version: {invalid}\n")
                 with self.assertRaises(ValueError):
                     read_version(spec)

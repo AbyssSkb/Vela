@@ -88,16 +88,19 @@ class AppUpdateManifest {
     final url = Uri.parse(data['url'] as String);
     final digest = data['sha256'] as String;
     final size = data['size'] as int;
-    final prefix = '/$repository/releases/download/';
     final suffix = switch (platform) {
       'android' => '.apk',
       'linux' => '.AppImage',
-      'windows' => '.exe',
+      'windows' => '-setup.exe',
       'macos' => '.zip',
       _ => throw const FormatException('Unsupported update platform'),
     };
+    final expectedPath =
+        '/$repository/releases/download/v$version/Vela-$version-$platform-$arch$suffix';
     if (build <= 0 ||
-        build > 2147483647 ||
+        build > 65535 ||
+        version.build.isNotEmpty ||
+        version.toString() != data['version'] ||
         size <= 0 ||
         size > 1024 * 1024 * 1024 ||
         !RegExp(r'^[a-f0-9]{64}$').hasMatch(digest) ||
@@ -107,9 +110,7 @@ class AppUpdateManifest {
         url.userInfo.isNotEmpty ||
         url.hasQuery ||
         url.hasFragment ||
-        !url.path.startsWith(prefix) ||
-        url.pathSegments.length != 6 ||
-        !url.path.endsWith(suffix)) {
+        url.path != expectedPath) {
       throw const FormatException('Invalid update metadata');
     }
     String? edSignature;
@@ -123,9 +124,12 @@ class AppUpdateManifest {
     return AppUpdateManifest._(version, build, url, digest, size, edSignature);
   }
 
-  bool newerThan(String installedVersion, int installedBuild) =>
-      build > installedBuild &&
-      version.compareTo(Version.parse(installedVersion)) >= 0;
+  bool newerThan(String installedVersion, int installedBuild) {
+    final installed = Version.parse(installedVersion);
+    return version.isPreRelease == installed.isPreRelease &&
+        build > installedBuild &&
+        version.compareTo(installed) >= 0;
+  }
 }
 
 class AppUpdateController extends ChangeNotifier {
@@ -202,9 +206,15 @@ class AppUpdateController extends ChangeNotifier {
     }
   }
 
-  Uri _feed(String extension) => Uri.parse(
-    'https://github.com/$repository/releases/download/updates/$platform-$arch.$extension',
-  );
+  bool get _betaChannel => Version.parse(version).isPreRelease;
+
+  Uri _feed() {
+    // Existing beta installations already use "updates"; keep that URL.
+    final channel = _betaChannel ? 'updates' : 'updates-stable';
+    return Uri.parse(
+      'https://github.com/$repository/releases/download/$channel/$platform-$arch.json',
+    );
+  }
 
   Future<void> setBusy(bool value) async {
     if (_busy == value || _disposed) return;
@@ -263,7 +273,7 @@ class AppUpdateController extends ChangeNotifier {
     try {
       final bytes = BytesBuilder(copy: false);
       await for (final chunk in _readUrl(
-        _feed('json'),
+        _feed(),
       ).timeout(const Duration(seconds: 30))) {
         if (_disposed) return;
         bytes.add(chunk);
@@ -279,6 +289,9 @@ class AppUpdateController extends ChangeNotifier {
         repository: repository,
       );
       if (_disposed) return;
+      if (manifest.version.isPreRelease != _betaChannel) {
+        throw const FormatException('Update channel mismatch');
+      }
       if (!manifest.newerThan(version, build)) {
         await _clearCache();
         _setState(AppUpdateState.current);
