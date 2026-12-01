@@ -114,6 +114,13 @@ enum BackgroundReceiving {
   }) async {
     final key = preferenceKey(profile);
     final prefs = await SharedPreferences.getInstance();
+    if (this == androidService) {
+      await setEnabled(value, readyMessage: readyMessage);
+      await prefs.reload();
+      await onChanged?.call();
+      await verify?.call();
+      return;
+    }
     final previous = prefs.getBool(key);
     var serviceAttempted = false;
     var notified = false;
@@ -156,14 +163,10 @@ enum BackgroundReceiving {
       case desktopTray:
         await channel.invokeMethod<void>('setDesktopBackground', value);
       case androidService:
-        if (value) {
-          final started = await channel.invokeMethod<bool>('start', {
-            'message': readyMessage,
-          });
-          if (started != true) throw StateError('service start failed');
-        } else {
-          await channel.invokeMethod<void>('stop');
-        }
+        await channel.invokeMethod<void>('setReceivingEnabled', {
+          'enabled': value,
+          'message': readyMessage,
+        });
     }
   }
 }
@@ -218,7 +221,9 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
     }
     if (mounted) {
       setState(() {
-        enabled = prefs == null ? null : setting.enabled(prefs, widget.profile);
+        enabled =
+            current['enabled'] as bool? ??
+            (prefs == null ? null : setting.enabled(prefs, widget.profile));
         status = current;
       });
     }

@@ -164,6 +164,7 @@ class _SettingsPageState extends State<SettingsPage>
       if (setting == BackgroundReceiving.androidService) await prefs.reload();
       enabled = setting.enabled(prefs, widget.profile);
       status = await setting.readStatus();
+      enabled = status['enabled'] as bool? ?? enabled;
     } catch (error) {
       debugPrint('Could not read background status: $error');
     }

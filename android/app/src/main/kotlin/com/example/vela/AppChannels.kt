@@ -160,9 +160,19 @@ class AppChannels(private val context: VelaApplication) {
     private fun handleBackground(call: MethodCall, result: MethodChannel.Result) {
         if (background.handle(call, result)) return
         when (call.method) {
-            "stop" -> {
-                context.stopService(Intent(context, ReceivingService::class.java))
-                result.success(null)
+            "setReceivingEnabled" -> {
+                try {
+                    val enabled = call.argument<Boolean>("enabled")
+                        ?: error("Missing background reception preference")
+                    ReceivingService.changeEnabled(
+                        context.currentActivity ?: context,
+                        enabled,
+                        call.argument<String>("message"),
+                    )
+                    result.success(null)
+                } catch (error: RuntimeException) {
+                    result.error("background", error.message, null)
+                }
             }
             "setNotificationPreference" -> {
                 val category = call.argument<String>("category")
@@ -188,6 +198,7 @@ class AppChannels(private val context: VelaApplication) {
                                 NotificationManager.IMPORTANCE_NONE)
                 result.success(
                     mapOf(
+                        "enabled" to ReceivingService.isEnabled(context),
                         "running" to ReceivingService.running,
                         "nodeReady" to context.nodeReady,
                         "networkBlocked" to context.networkBlocked,
@@ -237,6 +248,7 @@ class AppChannels(private val context: VelaApplication) {
                 val activity = context.currentActivity
                 val message = call.argument<String>("message")
                 when {
+                    !ReceivingService.isEnabled(context) -> result.success(false)
                     ReceivingService.running -> {
                         if (context.nodeReady) ReceivingService.markReady(message)
                         result.success(true)
@@ -244,9 +256,6 @@ class AppChannels(private val context: VelaApplication) {
                     activity != null -> activity.startReceiving(message, result)
                     else -> result.success(false)
                 }
-            }
-            "start" -> withActivity(result) {
-                it.startReceiving(call.argument<String>("message"), result)
             }
             "settings" -> withActivity(result) {
                 it.openBackgroundSettings(call.argument<String>("section"), result)
