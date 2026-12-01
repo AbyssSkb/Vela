@@ -71,7 +71,7 @@ class PairedDevices {
       if (_closed) return;
       unawaited(
         syncTrust().catchError((Object error) {
-          debugPrint('Could not sync trusted devices: $error');
+          debugPrint('Could not sync trusted devices: ${error.runtimeType}');
         }),
       );
     });
@@ -120,7 +120,7 @@ class PairedDevices {
         try {
           await _setTrust(updated.deviceIds);
         } catch (error) {
-          debugPrint('Could not sync trusted devices: $error');
+          debugPrint('Could not sync trusted devices: ${error.runtimeType}');
           _scheduleTrustSync();
         }
       }
@@ -161,7 +161,7 @@ class PairedDevices {
         try {
           await syncTrust();
         } catch (error) {
-          debugPrint('Could not restore trusted devices: $error');
+          debugPrint('Could not restore trusted devices: ${error.runtimeType}');
         }
       }
     }

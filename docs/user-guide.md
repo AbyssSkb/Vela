@@ -113,4 +113,6 @@ Pairings, app settings, and receive history stay on your device. Device identity
 | A folder archive is rejected | Check the uncompressed size, entry count, nesting depth, and whether the folder contains symbolic links. |
 | The update can't install | Check app-installation permission on Android or the AppImage location on Linux. Try again from **About Vela**. |
 
+For intermittent failures, enable recording in **Diagnostics** (off by default for new installations), reproduce the problem, and choose **Copy report**. Up to 128 KiB of recent local operation events survive restarts. The report omits device names, addresses, file paths, content, credentials, and raw error messages. Recording can be disabled without deleting existing events; use **Clear events** to remove them. Inspect the report before sharing it.
+
 Include both app versions, device models, operating systems, network, and transfer direction in a bug report. Add the steps that reproduce the problem and remove device codes, credentials, and private content from logs or screenshots. [Report a problem](../CONTRIBUTING.md#report-a-problem)

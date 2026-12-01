@@ -107,6 +107,16 @@ void main() {
       expect(text, isNot(contains('192.0.2.5')));
       expect(text, isNot(contains('secret-device-id')));
       expect(text, isNot(contains('42')));
+      final report = safeConnectionReport([
+        event('dial_start', details: '{"peer_id":"secret-device-id"}'),
+        event('path_ip', details: '{"remote":"192.0.2.5"}'),
+        event('private path'),
+      ]).join('\n');
+      expect(report, contains('dial_start'));
+      expect(report, contains('path_ip'));
+      expect(report, isNot(contains('secret-device-id')));
+      expect(report, isNot(contains('192.0.2.5')));
+      expect(report, isNot(contains('private path')));
     },
   );
 
@@ -139,6 +149,7 @@ void main() {
         relayCount: 0,
         readyRelayCount: 0,
         events: events,
+        reportEvents: events,
       );
       await tester.pumpWidget(
         MaterialApp(
@@ -209,6 +220,7 @@ void main() {
         relayCount: 1,
         readyRelayCount: null,
         events: List.of(events),
+        reportEvents: events.isEmpty ? [] : ['relay_failed', 'status_updated'],
       );
     }
 
@@ -249,11 +261,9 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('diagnostics-copy')));
     await tester.pump();
     expect(copied, contains('Reachable devices: 1 / 2'));
-    expect(copied, contains(events.first));
-    expect(
-      copied!.indexOf(events.first),
-      lessThan(copied!.indexOf('00:02 status updated')),
-    );
+    expect(copied, isNot(contains('https://relay.example.com')));
+    expect(copied, contains('relay_failed'));
+    expect(copied, contains('status_updated'));
     expect(find.text('Copied'), findsOneWidget);
     await clearEvents(tester);
     await tester.pump();

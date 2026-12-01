@@ -70,7 +70,7 @@ class IncomingOfferPrompt {
     try {
       await _channel.invokeMethod<void>('offer', notification);
     } catch (e) {
-      debugPrint('Could not show incoming notification: $e');
+      debugPrint('Could not show incoming notification: ${e.runtimeType}');
     }
   }
 

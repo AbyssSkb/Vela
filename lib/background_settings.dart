@@ -217,7 +217,7 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
       current = await setting.readStatus();
     } catch (error) {
       if (strict) rethrow;
-      debugPrint('Could not read background status: $error');
+      debugPrint('Could not read background status: ${error.runtimeType}');
     }
     if (mounted) {
       setState(() {

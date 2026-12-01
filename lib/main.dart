@@ -44,6 +44,7 @@ import 'transfer_rate.dart';
 import 'transfer_history.dart';
 import 'transfer_history_store.dart';
 import 'background_settings.dart';
+import 'diagnostic_journal.dart';
 import 'diagnostics_page.dart';
 import 'relay_settings.dart';
 import 'device_graph.dart';
@@ -96,7 +97,7 @@ Future<void> main(List<String> args) async {
       settings.getString('language_$profile') ??
       (kDebugMode && _driverMode ? 'zh' : 'system');
   final appearance = settings.getString('appearance_$profile') ?? 'system';
-  final diagnosticsEnabled = settings.getBool('diagnostics_enabled') ?? true;
+  final diagnosticsEnabled = settings.getBool('diagnostics_enabled') ?? false;
   setDiagnosticsEnabled(enabled: diagnosticsEnabled);
   runApp(
     VelaApp(
@@ -118,7 +119,9 @@ Future<void> _restoreDesktopTraySetting(
       await tray.setEnabled(tray.enabled(settings, profile));
       return true;
     } catch (error) {
-      debugPrint('Could not restore desktop tray setting: $error');
+      debugPrint(
+        'Could not restore desktop tray setting: ${error.runtimeType}',
+      );
       return false;
     }
   }
@@ -346,7 +349,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         BackgroundReceiving.androidService.enabled(prefs, widget.profile),
   );
   IncomingOfferPrompt? incomingPrompt;
-  final List<_DiagnosticEntry> diagnosticEvents = [];
+  final Queue<_DiagnosticEntry> diagnosticEvents = Queue();
+  late final diagnosticJournal = _createDiagnosticJournal(widget.profile);
+  static DiagnosticJournal _createDiagnosticJournal(
+    String profile,
+  ) => DiagnosticJournal(
+    directory: () async => Directory(
+      '${(await getApplicationSupportDirectory()).path}/Vela/$profile/diagnostics',
+    ),
+  );
+  DiagnosticOperation? _startupDiagnostic;
   final Set<String> selectedPeers = {};
   bool selectingPeers = false;
   String? deviceView;
@@ -527,6 +539,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           return null;
         }
         if (call.method == 'shutdown' && DesktopPlatform.isDesktop) {
+          final shutdownDiagnostic = _beginDiagnosticOperation(
+            'shutdownStarted',
+          );
           shuttingDown = true;
           try {
             startupRetry?.cancel();
@@ -546,12 +561,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 );
               }
             } catch (e) {
-              debugPrint('Could not stop background receiving: $e');
+              debugPrint(
+                'Could not stop background receiving: ${e.runtimeType}',
+              );
             }
             presenceController.reset();
             await runtime.close();
+            _recordDiagnosticEvent(
+              'shutdownComplete',
+              operation: shutdownDiagnostic,
+            );
+            if (shutdownDiagnostic != null) {
+              await diagnosticJournal.flush().timeout(
+                const Duration(milliseconds: 500),
+                onTimeout: () {},
+              );
+            }
             return null;
           } catch (_) {
+            _recordDiagnosticEvent(
+              'shutdownFailed',
+              operation: shutdownDiagnostic,
+            );
             shuttingDown = false;
             if (mounted && node == null) unawaited(_startNode());
             rethrow;
@@ -743,7 +774,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     : null,
               })
               .catchError((Object e) {
-                debugPrint('Could not update transfer notification: $e');
+                debugPrint(
+                  'Could not update transfer notification: ${e.runtimeType}',
+                );
               }),
         );
       }
@@ -753,7 +786,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       unawaited(
         _restoreMacKeepAwake()
             .catchError((Object e) {
-              debugPrint('Could not restore background receiving: $e');
+              debugPrint(
+                'Could not restore background receiving: ${e.runtimeType}',
+              );
             })
             .whenComplete(_refreshBackgroundAvailability),
       );
@@ -856,7 +891,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       backgroundChannel.invokeMethod<void>(method, value).catchError((
         Object e,
       ) {
-        debugPrint('Could not update menu status: $e');
+        debugPrint('Could not update menu status: ${e.runtimeType}');
       }),
     );
   }
@@ -913,7 +948,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             },
           )
           .catchError((Object e) {
-            debugPrint('Could not finish transfer notification: $e');
+            debugPrint(
+              'Could not finish transfer notification: ${e.runtimeType}',
+            );
           }),
     );
   }
@@ -928,14 +965,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           bookmark: bookmark,
         );
       } catch (e) {
-        debugPrint('Could not release dropped file: $e');
+        _recordDiagnosticEvent('cleanupFailed', failure: _transferFailure(e));
+        debugPrint('Could not release dropped file: ${e.runtimeType}');
       }
     }
     for (final path in files) {
       try {
         await File(path).delete();
       } catch (e) {
-        debugPrint('Could not remove temporary dropped file: $e');
+        _recordDiagnosticEvent('cleanupFailed', failure: _transferFailure(e));
+        debugPrint('Could not remove temporary dropped file: ${e.runtimeType}');
       }
     }
   }
@@ -1089,7 +1128,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _queuedLocalShares.addLast(share);
       await _takePendingShare();
     } catch (e) {
-      debugPrint('Could not receive dropped files: $e');
+      debugPrint('Could not receive dropped files: ${e.runtimeType}');
       await _releaseDrop(bookmarks, files);
       if (confirmed) return mounted ? t.fileUnavailable : null;
       if (mounted) _message(t.fileUnavailable, kind: NoticeKind.error);
@@ -1132,7 +1171,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       });
       WidgetsBinding.instance.ensureVisualUpdate();
     } catch (e) {
-      debugPrint('Could not view received content: $e');
+      debugPrint('Could not view received content: ${e.runtimeType}');
       if (mounted) _message(t.historyMissing, kind: NoticeKind.error);
     }
   }
@@ -1151,7 +1190,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         }
       }
     } catch (e) {
-      debugPrint('Could not read shared content: $e');
+      debugPrint('Could not read shared content: ${e.runtimeType}');
       if (mounted && payload != null) {
         _message(t.readSharedFailed, kind: NoticeKind.error);
       }
@@ -1184,7 +1223,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             await _sendConfirmedShare(PendingShare.fromMap(payload), request);
           }
         } catch (e) {
-          debugPrint('Could not send content from another app: $e');
+          debugPrint(
+            'Could not send content from another app: ${e.runtimeType}',
+          );
           if (mounted) {
             final cancelled = _cancelledConfirmedRequests.contains(request);
             final message = cancelled
@@ -1210,7 +1251,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 request,
               );
             } catch (e) {
-              debugPrint('Could not finish external transfer service: $e');
+              debugPrint(
+                'Could not finish external transfer service: ${e.runtimeType}',
+              );
             }
           }
         }
@@ -1323,7 +1366,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (wasMonitoring != monitorPresence)
         presenceController.requestMonitoring(enabled: monitorPresence);
     } catch (e) {
-      debugPrint('Could not read window visibility: $e');
+      debugPrint('Could not read window visibility: ${e.runtimeType}');
     }
   }
 
@@ -1348,7 +1391,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
       await _startNode();
     } catch (e) {
-      debugPrint('Could not retry initialization: $e');
+      debugPrint('Could not retry initialization: ${e.runtimeType}');
     }
   }
 
@@ -1385,7 +1428,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             .catchError((Object _) {}),
       );
     }
-    _recordDiagnostic('starting');
+    _startupDiagnostic = _beginDiagnosticOperation('starting');
     try {
       final ready = await runtime.start();
       if (ready == null ||
@@ -1397,13 +1440,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       final p = ready.preferences;
       historyStore.load(p);
       if (!_receiveRecoveryScanned) {
+        _recordDiagnosticEvent(
+          'recoveryStarted',
+          operation: _startupDiagnostic,
+        );
         try {
           final recovery = await recoverReceivedContent(
             profile: widget.profile,
             history: historyStore,
             storage: receivedStorage,
+            onCleanupFailed: () => _recordDiagnosticEvent(
+              'receiveCleanupFailed',
+              operation: _startupDiagnostic,
+            ),
           );
           _receiveRecoveryScanned = true;
+          _recordDiagnosticEvent(
+            recovery.failed ? 'recoveryFailed' : 'recoveryComplete',
+            operation: _startupDiagnostic,
+            count: recovery.recovered,
+          );
+          if (recovery.savedPrivately) {
+            _recordDiagnosticEvent(
+              'recoveryPrivate',
+              operation: _startupDiagnostic,
+            );
+          }
           if (mounted && (recovery.recovered > 0 || recovery.failed)) {
             final message = recovery.failed
                 ? t.historySaveFailed
@@ -1418,6 +1480,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             );
           }
         } catch (error) {
+          _recordDiagnosticEvent(
+            'recoveryFailed',
+            operation: _startupDiagnostic,
+            failure: _transferFailure(error),
+          );
           debugPrint('Could not scan receive recovery: ${error.runtimeType}');
           if (mounted) _message(t.historySaveFailed, kind: NoticeKind.error);
         }
@@ -1474,7 +1541,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             backgroundChannel
                 .invokeMethod<bool>('resume', {'message': t.backgroundReady})
                 .catchError((Object e) {
-                  debugPrint('Could not resume background receiving: $e');
+                  debugPrint(
+                    'Could not resume background receiving: ${e.runtimeType}',
+                  );
                   return false;
                 })
                 .whenComplete(_refreshBackgroundAvailability),
@@ -1486,7 +1555,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       try {
         await presenceController.syncMonitoring(enabled: monitorPresence);
       } catch (e) {
-        debugPrint('Could not update device monitoring: $e');
+        debugPrint('Could not update device monitoring: ${e.runtimeType}');
         presenceController.requestMonitoring(enabled: monitorPresence);
       }
       unawaited(presenceController.requestPeerProbes());
@@ -1500,15 +1569,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         try {
           if (await _backgroundReceivingEnabled()) _scheduleStartupRetry();
         } catch (e) {
-          debugPrint('Could not check background receiving: $e');
+          debugPrint('Could not check background receiving: ${e.runtimeType}');
         }
       }
     }
   }
 
   void _showStartupFailure(Object error) {
-    _recordDiagnostic('startupFailed');
-    debugPrint('Device initialization failed: $error');
+    _recordDiagnosticEvent(
+      'startupFailed',
+      operation: _startupDiagnostic,
+      failure: _transferFailure(error),
+    );
+    debugPrint('Device initialization failed: ${error.runtimeType}');
     _setNodeStatus('failed');
     if (Platform.isAndroid) {
       unawaited(
@@ -1650,7 +1723,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _message(t.addedPeer(device.name), kind: NoticeKind.success);
       }
     } catch (e) {
-      debugPrint('Could not send pairing reply: $e');
+      debugPrint('Could not send pairing reply: ${e.runtimeType}');
       if (mounted) _message(t.pairFailed, kind: NoticeKind.error);
     }
   }
@@ -1691,7 +1764,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           }
         }
       } catch (e) {
-        debugPrint('Offer listener stopped: $e');
+        debugPrint('Offer listener stopped: ${e.runtimeType}');
         if (Platform.isAndroid &&
             mounted &&
             !disposed &&
@@ -1705,7 +1778,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             await runtime.close();
             if (await _backgroundReceivingEnabled()) _scheduleStartupRetry();
           } catch (error) {
-            debugPrint('Could not restart the receiving listener: $error');
+            debugPrint(
+              'Could not restart the receiving listener: ${error.runtimeType}',
+            );
           }
         }
       } finally {
@@ -1731,6 +1806,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     IncomingRequestInfo info,
   ) async {
     TransferJob? job;
+    DiagnosticOperation? receiveDiagnostic;
     IncomingOfferPrompt? prompt;
     var receivedFromPeer = false;
     void releaseJob({bool completed = false}) {
@@ -1866,6 +1942,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ? notificationTransferId
           : null;
       job = receivingJob;
+      receiveDiagnostic = _beginDiagnosticOperation(
+        'receiveStarted',
+        peer: sender,
+      );
       setState(() {
         contentOperationActive = true;
         activity = t.receiving(contentName);
@@ -1886,6 +1966,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         stillAuthorized: stillAuthorized,
         onTransportComplete: (savingFromStaging) {
           receivedFromPeer = true;
+          _recordDiagnosticEvent(
+            'transportCommitted',
+            operation: receiveDiagnostic,
+          );
           if (savingFromStaging && mounted) {
             setState(() {
               contentProcessing = ContentProcessing.savingReceived;
@@ -1896,10 +1980,44 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         },
         onSaved: () => contentProcessing = null,
         isCancelled: () => cancelling,
+        onCleanupFailed: () => _recordDiagnosticEvent(
+          'receiveCleanupFailed',
+          operation: receiveDiagnostic,
+        ),
       );
-      if (received == null) return;
+      if (received == null) {
+        _recordDiagnosticEvent(
+          'receiveCancelled',
+          operation: receiveDiagnostic,
+          failure: TransferFailure.cancelled,
+        );
+        return;
+      }
       releaseJob(completed: true);
-      _recordDiagnostic('received', sender);
+      _recordDiagnosticEvent(
+        'received',
+        peer: sender,
+        operation: receiveDiagnostic,
+        count: received.files.length,
+      );
+      if (!received.content.historySaved) {
+        _recordDiagnosticEvent(
+          'receiveHistoryFailed',
+          operation: receiveDiagnostic,
+        );
+      }
+      if (received.content.clipboardFailed) {
+        _recordDiagnosticEvent(
+          'receiveClipboardFailed',
+          operation: receiveDiagnostic,
+        );
+      }
+      if (received.savedPrivately) {
+        _recordDiagnosticEvent(
+          'receivePrivateFallback',
+          operation: receiveDiagnostic,
+        );
+      }
       if (mounted) {
         _showReceivedContent(
           kind,
@@ -1913,17 +2031,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
     } catch (error) {
       if (!identical(node, source) || disposed || !mounted) return;
-      debugPrint('Receive failed: $error');
-      final cancelled =
-          cancelling || _transferFailure(error) == TransferFailure.cancelled;
+      debugPrint('Receive failed: ${error.runtimeType}');
+      final failure = _transferFailure(error);
+      final cancelled = cancelling || failure == TransferFailure.cancelled;
       final message = cancelled
           ? t.transferCancelled
           : transferErrorMessage(error, t);
       if (job != null) {
         releaseJob();
-        _recordDiagnostic(
+        _recordDiagnosticEvent(
           cancelled ? 'receiveCancelled' : 'receiveFailed',
-          info.sender,
+          peer: info.sender,
+          operation: receiveDiagnostic,
+          failure: cancelled ? TransferFailure.cancelled : failure,
         );
         _finishSystemTransfer(message);
       }
@@ -2054,12 +2174,45 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         for (final id in peers.keys) id: _sendDeviceName(id),
       });
     } catch (e) {
-      debugPrint('Could not update Android share shortcuts: $e');
+      debugPrint('Could not update Android share shortcuts: ${e.runtimeType}');
     }
   }
 
-  void _recordDiagnostic(String kind, [String? peer]) {
-    if (!widget.diagnosticsEnabled) return;
+  void _recordDiagnostic(String kind, [String? peer]) => _recordDiagnosticEvent(
+    kind,
+    peer: peer,
+    operation:
+        kind.startsWith('startup_') ||
+            kind == 'ready' ||
+            kind == 'startupCleanupFailed'
+        ? _startupDiagnostic
+        : null,
+  );
+
+  DiagnosticOperation? _beginDiagnosticOperation(String kind, {String? peer}) {
+    if (!mounted || !widget.diagnosticsEnabled) return null;
+    final operation = diagnosticJournal.beginOperation();
+    _recordDiagnosticEvent(kind, peer: peer, operation: operation);
+    return operation;
+  }
+
+  void _recordDiagnosticEvent(
+    String kind, {
+    String? peer,
+    DiagnosticOperation? operation,
+    TransferFailure? failure,
+    int? count,
+  }) {
+    if (!mounted ||
+        !widget.diagnosticsEnabled ||
+        !DiagnosticJournal.isPhaseAllowed(kind))
+      return;
+    diagnosticJournal.record(
+      kind,
+      operation: operation,
+      failure: failure,
+      count: count,
+    );
     final name = peer == null || !peers.containsKey(peer)
         ? null
         : peerState.displayName(peer);
@@ -2069,10 +2222,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       peer,
       name,
     );
-    diagnosticEvents.add(event);
-    if (diagnosticEvents.length > 2000) diagnosticEvents.removeAt(0);
+    diagnosticEvents.addLast(event);
+    if (diagnosticEvents.length > 2000) diagnosticEvents.removeFirst();
     debugPrint(
-      'VelaDiag epoch_ms=${event.time.millisecondsSinceEpoch} mono_ms=${event.monotonicMs} event=$kind${peer == null ? '' : ' peer=$peer'}',
+      'VelaDiag epoch_ms=${event.time.millisecondsSinceEpoch} mono_ms=${event.monotonicMs} event=$kind',
     );
   }
 
@@ -2092,7 +2245,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       );
       if (mounted && removed) _message(t.peerUnpaired(name));
     } catch (error) {
-      debugPrint('Could not update unpaired device: $error');
+      debugPrint('Could not update unpaired device: ${error.runtimeType}');
     }
   });
 
@@ -2128,7 +2281,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _message(t.addedPeer(peer.name), kind: NoticeKind.success);
       }
     } catch (e) {
-      debugPrint('Pairing failed: $e');
+      debugPrint('Pairing failed: ${e.runtimeType}');
       if (mounted) {
         final declined = _transferFailure(e) == TransferFailure.pairingDeclined;
         _message(
@@ -2231,7 +2384,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _message(t.deviceRemoved);
       }
     } catch (e) {
-      debugPrint('Could not remove devices: $e');
+      debugPrint('Could not remove devices: ${e.runtimeType}');
       if (mounted) _message(t.storageFailed, kind: NoticeKind.error);
     }
   }
@@ -2471,7 +2624,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         );
         if (id != null && mounted) await _sendShare(id, share);
       } catch (e) {
-        debugPrint('Media selection failed: $e');
+        debugPrint('Media selection failed: ${e.runtimeType}');
         if (mounted) _message(t.mediaPickFailed, kind: NoticeKind.error);
       }
     } else {
@@ -2510,7 +2663,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 .invokeMethod<String>('pickFolder')
           : await FilePicker.getDirectoryPath();
     } catch (e) {
-      debugPrint('Could not choose folder: $e');
+      debugPrint('Could not choose folder: ${e.runtimeType}');
       if (mounted) _message(t.folderPrepareFailed, kind: NoticeKind.error);
       return;
     }
@@ -2544,6 +2697,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     var preparing = true;
     String? preparationResult;
     final translations = t;
+    final folderDiagnostic = _beginDiagnosticOperation('folderStarted');
+    TransferFailure? folderFailure;
     try {
       setState(() {
         contentOperationActive = true;
@@ -2591,6 +2746,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         activity = null;
       });
       preparing = false;
+      _recordDiagnosticEvent('folderComplete', operation: folderDiagnostic);
       _finishSystemTransfer(null);
       _setTransferring(false);
       final path = archive;
@@ -2607,7 +2763,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ),
       );
     } catch (e) {
-      debugPrint('Could not prepare folder: $e');
+      folderFailure = _transferFailure(e);
+      debugPrint('Could not prepare folder: ${e.runtimeType}');
       preparationResult = cancelling
           ? translations.transferCancelled
           : translations.folderPrepareFailed;
@@ -2618,18 +2775,37 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         );
       }
     } finally {
+      if (preparing) {
+        _recordDiagnosticEvent(
+          'folderFailed',
+          operation: folderDiagnostic,
+          failure: cancelling
+              ? TransferFailure.cancelled
+              : folderFailure ?? TransferFailure.unknown,
+        );
+      }
       if (archive != null) {
         try {
           await File(archive).delete();
         } catch (e) {
-          debugPrint('Could not remove folder archive: $e');
+          _recordDiagnosticEvent(
+            'cleanupFailed',
+            operation: folderDiagnostic,
+            failure: _transferFailure(e),
+          );
+          debugPrint('Could not remove folder archive: ${e.runtimeType}');
         }
       }
       if (stagedFolder != null) {
         try {
           await Directory(stagedFolder).delete(recursive: true);
         } catch (e) {
-          debugPrint('Could not remove temporary folder: $e');
+          _recordDiagnosticEvent(
+            'cleanupFailed',
+            operation: folderDiagnostic,
+            failure: _transferFailure(e),
+          );
+          debugPrint('Could not remove temporary folder: ${e.runtimeType}');
         }
       }
       if (preparing) {
@@ -2666,7 +2842,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     .invokeMethod<String>('pickFolder', {'write': true});
         tree = await pick();
       } catch (e) {
-        debugPrint('Could not choose destination: $e');
+        debugPrint('Could not choose destination: ${e.runtimeType}');
         if (mounted) _message(t.folderRestoreFailed, kind: NoticeKind.error);
         return;
       }
@@ -2682,6 +2858,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     String? restorationResult;
     var restoredSuccessfully = false;
     final translations = t;
+    final folderDiagnostic = _beginDiagnosticOperation('folderStarted');
+    TransferFailure? folderFailure;
     try {
       setState(() {
         contentOperationActive = true;
@@ -2742,7 +2920,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         );
       }
     } catch (e) {
-      debugPrint('Could not restore folder: $e');
+      folderFailure = _transferFailure(e);
+      debugPrint('Could not restore folder: ${e.runtimeType}');
       restorationResult = cancelling
           ? translations.transferCancelled
           : translations.folderRestoreFailed;
@@ -2753,18 +2932,37 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         );
       }
     } finally {
+      _recordDiagnosticEvent(
+        restoredSuccessfully ? 'folderComplete' : 'folderFailed',
+        operation: folderDiagnostic,
+        failure: restoredSuccessfully
+            ? null
+            : cancelling
+            ? TransferFailure.cancelled
+            : folderFailure ?? TransferFailure.unknown,
+      );
       if (stagedArchive != null) {
         try {
           await Directory(stagedArchive).delete(recursive: true);
         } catch (e) {
-          debugPrint('Could not remove temporary archive: $e');
+          _recordDiagnosticEvent(
+            'cleanupFailed',
+            operation: folderDiagnostic,
+            failure: _transferFailure(e),
+          );
+          debugPrint('Could not remove temporary archive: ${e.runtimeType}');
         }
       }
       if (restoredTemp != null) {
         try {
           await restoredTemp.delete(recursive: true);
         } catch (e) {
-          debugPrint('Could not remove temporary folder: $e');
+          _recordDiagnosticEvent(
+            'cleanupFailed',
+            operation: folderDiagnostic,
+            failure: _transferFailure(e),
+          );
+          debugPrint('Could not remove temporary folder: ${e.runtimeType}');
         }
       }
       folderJob = null;
@@ -2917,6 +3115,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         'offline' => chinese ? '$peerName 暂时无法连接' : '$peerName is unavailable',
         'sent' => chinese ? '$peerName：发送完成' : '$peerName: sent',
         'sendFailed' => chinese ? '$peerName：发送失败' : '$peerName: send failed',
+        'sendUnknown' =>
+          chinese ? '$peerName：发送结果未知' : '$peerName: send result unknown',
         'sendCancelled' =>
           chinese ? '$peerName：发送已取消' : '$peerName: send cancelled',
         'received' => chinese ? '$peerName：接收完成' : '$peerName: received',
@@ -2924,13 +3124,25 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           chinese ? '$peerName：接收失败' : '$peerName: receive failed',
         'receiveCancelled' =>
           chinese ? '$peerName：接收已取消' : '$peerName: receive cancelled',
+        'recoveryComplete' => chinese ? '接收恢复完成' : 'Receive recovery complete',
+        'recoveryFailed' => chinese ? '接收恢复未完成' : 'Receive recovery incomplete',
+        'receiveHistoryFailed' =>
+          chinese ? '接收历史记录保存失败' : 'Received history could not be saved',
+        'receiveClipboardFailed' =>
+          chinese ? '接收内容写入剪贴板失败' : 'Received content could not be copied',
+        'receivePrivateFallback' || 'recoveryPrivate' =>
+          chinese ? '接收文件已保留在应用内' : 'Received files retained privately',
+        'receiveCleanupFailed' || 'startupCleanupFailed' || 'cleanupFailed' =>
+          chinese ? '临时资源清理未完成' : 'Temporary resource cleanup incomplete',
+        'shutdownFailed' => chinese ? '退出未完成' : 'Shutdown incomplete',
         _ => null,
       };
       if (label != null) entries.add((event.monotonicMs, event.time, label));
     }
-    if (currentNode != null) {
+    final rustEvents = currentNode?.diagnosticsEvents() ?? const [];
+    if (rustEvents.isNotEmpty) {
       entries.addAll(
-        describeConnectionEvents(currentNode.diagnosticsEvents(), {
+        describeConnectionEvents(rustEvents, {
           for (final id in peers.keys) id: peerState.displayName(id),
         }, chinese: chinese),
       );
@@ -2956,6 +3168,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         for (final event in recent)
           '${DateFormat('yyyy-MM-dd HH:mm:ss').format(event.$2.toLocal())}  ${event.$3}',
       ],
+      reportEvents: [
+        for (final event in diagnosticEvents)
+          jsonEncode({
+            'time': event.time.toUtc().toIso8601String(),
+            'phase': event.kind,
+          }),
+        ...safeConnectionReport(rustEvents),
+      ],
     );
   }
 
@@ -2968,7 +3188,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         refreshDevices: () =>
             presenceController.requestPeerProbes(userInitiated: true),
         openGuide: _openTroubleshootingGuide,
+        loadJournal: diagnosticJournal.snapshot,
         clear: () async {
+          await diagnosticJournal.clear();
           diagnosticEvents.clear();
           node?.clearDiagnostics();
         },
@@ -3184,7 +3406,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   }
                   await restoreNode();
                 } catch (e) {
-                  debugPrint('Could not restore relay settings: $e');
+                  debugPrint(
+                    'Could not restore relay settings: ${e.runtimeType}',
+                  );
                 }
               }
               rethrow;
@@ -3231,7 +3455,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 await storage.delete(key: _relayTokenKey(canonical));
                 await restoreNode();
               } catch (e) {
-                debugPrint('Could not restore relay settings: $e');
+                debugPrint(
+                  'Could not restore relay settings: ${e.runtimeType}',
+                );
               }
               rethrow;
             }
@@ -3294,7 +3520,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 }
                 await restoreNode();
               } catch (e) {
-                debugPrint('Could not restore relay settings: $e');
+                debugPrint(
+                  'Could not restore relay settings: ${e.runtimeType}',
+                );
               }
               rethrow;
             }
@@ -3333,7 +3561,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 }
                 await restoreNode();
               } catch (e) {
-                debugPrint('Could not restore relay settings: $e');
+                debugPrint(
+                  'Could not restore relay settings: ${e.runtimeType}',
+                );
               }
               rethrow;
             }
@@ -3460,7 +3690,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       try {
         content = await prepare();
       } catch (e) {
-        debugPrint('Could not prepare content: $e');
+        debugPrint('Could not prepare content: ${e.runtimeType}');
         if (mounted) {
           _message(
             sendErrorMessage(
@@ -3682,7 +3912,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           .invokeListMethod<String?>('itemNames', {'sources': uris});
       return names?.whereType<String>().toList() ?? [];
     } catch (e) {
-      debugPrint('Could not read shared item names: $e');
+      debugPrint('Could not read shared item names: ${e.runtimeType}');
       return [];
     }
   }
@@ -3713,7 +3943,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     try {
       await content.deleteOwnedTemporaryFiles();
     } catch (e) {
-      debugPrint('Could not remove temporary content: $e');
+      _recordDiagnosticEvent('cleanupFailed', failure: _transferFailure(e));
+      debugPrint('Could not remove temporary content: ${e.runtimeType}');
     }
   }
 
@@ -3730,7 +3961,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           'stage': share.stage,
         });
       } catch (e) {
-        debugPrint('Could not remove shared content: $e');
+        _recordDiagnosticEvent('cleanupFailed', failure: _transferFailure(e));
+        debugPrint('Could not remove shared content: ${e.runtimeType}');
       }
     }
     await _takePendingShare();
@@ -3747,7 +3979,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     try {
       await session.discardPreparedFiles();
     } catch (e) {
-      debugPrint('Could not remove temporary content: $e');
+      _recordDiagnosticEvent('cleanupFailed', failure: _transferFailure(e));
+      debugPrint('Could not remove temporary content: ${e.runtimeType}');
     }
   }
 
@@ -3755,7 +3988,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     try {
       await session.release();
     } catch (error) {
-      debugPrint('Could not release send content: $error');
+      _recordDiagnosticEvent('cleanupFailed', failure: _transferFailure(error));
+      debugPrint('Could not release send content: ${error.runtimeType}');
     }
   }
 
@@ -3845,6 +4079,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final share = content.share;
     final revision = pairedDevices?.pairingRevisionFor(id);
     var transferStarted = false;
+    DiagnosticOperation? sendDiagnostic;
     TransferJob? sendingJob;
     var sendCompleted = false;
     var declined = false;
@@ -3885,6 +4120,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         receivedPath = null;
       });
       transferStarted = true;
+      sendDiagnostic = _beginDiagnosticOperation('sendStarted', peer: id);
       if (content.paths.length > 1) {
         await sendingJob.sendFiles(peerId: id, paths: content.paths);
       } else {
@@ -3896,7 +4132,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
       if (serviceRequest != null) _confirmedServiceJob = null;
       sendCompleted = true;
-      _recordDiagnostic('sent', id);
+      _recordDiagnosticEvent(
+        'sent',
+        peer: id,
+        operation: sendDiagnostic,
+        count: content.paths.length,
+      );
       if (mounted) {
         final message = t.sentTo(name);
         setState(() {
@@ -3910,7 +4151,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
       await _releaseSendSession(session);
     } catch (e) {
-      debugPrint('Send failed: $e');
+      debugPrint('Send failed: ${e.runtimeType}');
       if (mounted) {
         setState(() => activity = null);
         final failure = _transferFailure(e);
@@ -3923,7 +4164,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             transferStarted &&
             failure == TransferFailure.declined;
         if (transferStarted) {
-          _recordDiagnostic(cancelled ? 'sendCancelled' : 'sendFailed', id);
+          _recordDiagnosticEvent(
+            resultUnknown
+                ? 'sendUnknown'
+                : cancelled
+                ? 'sendCancelled'
+                : 'sendFailed',
+            peer: id,
+            operation: sendDiagnostic,
+            failure: cancelled ? TransferFailure.cancelled : failure,
+          );
         }
         resultMessage = cancelled
             ? t.transferCancelled
@@ -4128,7 +4378,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _message(t.savedFile, kind: NoticeKind.success);
       }
     } catch (e) {
-      debugPrint('Export failed: $e');
+      debugPrint('Export failed: ${e.runtimeType}');
       if (mounted) _message(t.saveFileFailed, kind: NoticeKind.error);
     }
   }
@@ -4217,7 +4467,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         kind: NoticeKind.error,
       );
     } catch (e) {
-      debugPrint('Open failed: $e');
+      debugPrint('Open failed: ${e.runtimeType}');
       _message(t.openFailed, kind: NoticeKind.error);
     }
   }
@@ -4234,7 +4484,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         backgroundChannel
             .invokeMethod<void>('setMacBackground', false)
             .catchError((Object e) {
-              debugPrint('Could not stop background receiving: $e');
+              debugPrint(
+                'Could not stop background receiving: ${e.runtimeType}',
+              );
             }),
       );
     }

@@ -98,7 +98,7 @@ deleteFilesAndSelectRemovableRecords(
         /* The file is already gone. */
       } catch (e) {
         failed = true;
-        debugPrint('Could not delete received file: $e');
+        debugPrint('Could not delete received file: ${e.runtimeType}');
         continue;
       }
     }

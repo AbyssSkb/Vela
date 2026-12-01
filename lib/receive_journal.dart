@@ -73,7 +73,10 @@ class ReceiveJournal {
     }
   }
 
-  static Future<List<ReceiveJournal>> pending(String profile) async {
+  static Future<List<ReceiveJournal>> pending(
+    String profile, {
+    VoidCallback? onUnreadable,
+  }) async {
     final result = <ReceiveJournal>[];
     await for (final entity in (await root(profile)).list(followLinks: false)) {
       if (entity is! Directory ||
@@ -87,11 +90,28 @@ class ReceiveJournal {
         final data = jsonDecode(
           await File('${entity.path}/intent.json').readAsString(),
         );
-        result.add(
-          ReceiveJournal._(entity, Map<String, dynamic>.from(data as Map)),
-        );
+        final intent = Map<String, dynamic>.from(data as Map);
+        final journal = ReceiveJournal._(entity, intent);
+        if (intent['ownsStaging'] is! bool ||
+            intent['destination'] is! String ||
+            !Directory(intent['destination'] as String).isAbsolute ||
+            intent['offeredName'] is! String ||
+            intent['contentName'] is! String ||
+            intent['sender'] is! String ||
+            (intent['batchId'] != null && intent['batchId'] is! String) ||
+            intent['time'] is! String ||
+            DateTime.tryParse(intent['time'] as String) == null ||
+            journal.count < 1 ||
+            journal.count > 100 ||
+            (journal.kind == TransferKind.batch
+                ? journal.count < 2
+                : journal.count != 1)) {
+          throw const FormatException('Invalid receive recovery intent');
+        }
+        result.add(journal);
       } catch (error) {
         // An unreadable intent is not permission to delete potentially saved data.
+        onUnreadable?.call();
         debugPrint(
           'Could not read receive recovery intent: ${error.runtimeType}',
         );

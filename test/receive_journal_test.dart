@@ -259,4 +259,22 @@ void main() {
       for (final path in paths) expect(await File(path).exists(), isFalse);
     },
   );
+
+  test(
+    'unreadable recovery intent is reported without deleting private data',
+    () async {
+      final journal = await intent();
+      final partial = File('${journal.destination}/a.txt');
+      await partial.writeAsString('retain this');
+      await File('${journal.directory.path}/intent.json')
+          .writeAsString('not JSON');
+      expect(await recover(), (
+        recovered: 0,
+        savedPrivately: false,
+        failed: true,
+      ));
+      expect(await partial.readAsString(), 'retain this');
+      expect(history.records.value, isEmpty);
+    },
+  );
 }

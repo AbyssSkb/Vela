@@ -40,6 +40,7 @@ receiveAcceptedContent({
   required void Function(bool savingFromStaging) onTransportComplete,
   required VoidCallback onSaved,
   required bool Function() isCancelled,
+  VoidCallback? onCleanupFailed,
 }) async {
   final destination = await storage.receiveDirectory(profile, kind);
   if (!stillAuthorized()) {
@@ -84,6 +85,7 @@ receiveAcceptedContent({
       isCancelled: isCancelled,
       beforePublishCleanup: journal.recordPublished,
       beforeCancelCleanup: journal.recordCancelled,
+      onCleanupFailed: onCleanupFailed,
     );
     if (publish) onSaved();
     final content = await copyAndRecordReceivedContent(
@@ -95,6 +97,7 @@ receiveAcceptedContent({
       await _finishJournal(
         journal,
         removeStaging: publish && !saved.savedPrivately,
+        onCleanupFailed: onCleanupFailed,
       );
     }
     return (
@@ -106,6 +109,7 @@ receiveAcceptedContent({
     try {
       await journal.discardIfUncommitted();
     } catch (error) {
+      onCleanupFailed?.call();
       debugPrint('Could not clean receive intent: ${error.runtimeType}');
     }
     rethrow;
@@ -141,7 +145,7 @@ Future<ReceivedContent> copyAndRecordReceivedContent({
     }
   } catch (error) {
     clipboardFailed = true;
-    debugPrint('Could not copy received content: $error');
+    debugPrint('Could not copy received content: ${error.runtimeType}');
   }
 
   return (
@@ -185,10 +189,12 @@ Future<bool> _recordHistory(
 Future<void> _finishJournal(
   ReceiveJournal journal, {
   required bool removeStaging,
+  VoidCallback? onCleanupFailed,
 }) async {
   try {
     await journal.finish(removeStaging: removeStaging);
   } catch (error) {
+    onCleanupFailed?.call();
     debugPrint('Could not finish receive recovery: ${error.runtimeType}');
   }
 }
@@ -201,11 +207,15 @@ recoverReceivedContent({
   required String profile,
   required TransferHistoryStore history,
   required ReceivedStorage storage,
+  VoidCallback? onCleanupFailed,
 }) async {
   var recovered = 0;
   var savedPrivately = false;
   var failed = false;
-  for (final journal in await ReceiveJournal.pending(profile)) {
+  for (final journal in await ReceiveJournal.pending(
+    profile,
+    onUnreadable: () => failed = true,
+  )) {
     try {
       if (await journal.discardIfUncommitted()) continue;
       final published = await journal.publishedFiles(storage);
@@ -222,7 +232,11 @@ recoverReceivedContent({
       }
       recovered++;
       savedPrivately |= published == null && journal.ownsStaging;
-      await _finishJournal(journal, removeStaging: published != null);
+      await _finishJournal(
+        journal,
+        removeStaging: published != null,
+        onCleanupFailed: onCleanupFailed,
+      );
     } catch (error) {
       failed = true;
       debugPrint('Could not recover receive history: ${error.runtimeType}');
