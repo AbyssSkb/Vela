@@ -87,6 +87,7 @@ struct TransferState {
     connection: Option<iroh::endpoint::Connection>,
     sending: bool,
     remote_path: String,
+    final_udp_bytes_sent: u64,
 }
 
 pub struct TransferProgress {

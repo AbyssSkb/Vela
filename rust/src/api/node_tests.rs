@@ -2394,12 +2394,12 @@ async fn completed_transfer_keeps_progress_while_releasing_both_slots() {
             .await
     };
     let receive = async {
-        receiver
-            .next_request()
-            .await
-            .unwrap()
+        let offer = receiver.next_request().await.unwrap();
+        let result = offer
             .receive_file(destination.to_string_lossy().into_owned(), &receive_job)
-            .await
+            .await;
+        offer.wait_for_connection_close().await;
+        result
     };
     let (sent, received) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
         tokio::join!(send, receive)
@@ -2413,6 +2413,9 @@ async fn completed_transfer_keeps_progress_while_releasing_both_slots() {
     );
     assert_eq!(send_job.progress().done, 18);
     assert_eq!(receive_job.progress().done, 18);
+    assert!(send_job.progress().udp_bytes_sent > 0);
+    assert!(send_job.transfer.lock().unwrap().connection.is_none());
+    assert!(receive_job.transfer.lock().unwrap().connection.is_none());
     assert!(sender.new_transfer_job().is_ok());
     assert!(receiver.new_transfer_job().is_ok());
     sender.close().await;
