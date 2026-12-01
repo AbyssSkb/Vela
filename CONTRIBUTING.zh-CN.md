@@ -71,7 +71,7 @@ python3 -m unittest discover -s packaging/linux -p 'test_*.py'
 
 完整的 Flutter 分析、Flutter 和 Rust 测试、安装包构建都可以在 GitHub 上运行。Flutter 测试使用 Rust 和平台接口的测试替身。系统分享、休眠、后台接收、更新或网络相关的变更，应记录实际跑过的设备检查和结果。`test_driver/` 中的双实例调试驱动可能会修改系统剪贴板。 [CI](https://github.com/AbyssSkb/Vela/actions/workflows/ci.yml) · [安装包](https://github.com/AbyssSkb/Vela/actions/workflows/build.yml) · [外部中继测试](.github/workflows/relay-tests.yml)
 
-PR 自动验证受影响的原生平台。普通 Dart/Rust 改动不构建安装包；需要设备预览包时，手动运行安装包工作流并选择所需平台和架构。打包相关改动验证受影响的安装包目标。 [工作流选择](docs/releasing.zh-CN.md#工作流)
+PR 和 main 的 CI 按改动路径选择检查，手动运行 CI 则执行完整测试矩阵。PR 还会验证受影响的原生平台。普通 Dart/Rust 改动不构建安装包；需要设备预览包时，手动运行安装包工作流并选择所需平台和架构。打包相关改动验证受影响的安装包目标。 [工作流选择](docs/releasing.zh-CN.md#工作流)
 
 ## 发布相关变更
 

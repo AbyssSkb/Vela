@@ -37,13 +37,15 @@
 
 | 工作流 | 什么时候用 |
 | --- | --- |
-| [CI](../.github/workflows/ci.yml) | 在 PR、推送到 main 或手动运行时执行检查和测试。 |
+| [CI](../.github/workflows/ci.yml) | PR 和推送到 main 时按改动文件选择检查；手动运行和发布候选执行完整测试矩阵。 |
 | [Installation packages](../.github/workflows/build.yml) | PR 验证受影响的原生平台；打包相关变更构建对应的预览安装包。手动运行时选择单个目标或 `all` 获取预览包。发布流程始终构建完整的签名安装包矩阵。 |
 | [Release](../.github/workflows/release.yml) | 版本标签或手动运行可以准备草稿。确认后另行手动发布。 |
 | [Packaged desktop startup smoke](../.github/workflows/package-smoke.yml) | 提供打包运行 ID 并选择 Windows、Linux 或两者，在托管 runner 上验证对应安装包的安装和启动。 |
 | [External relay tests](../.github/workflows/relay-tests.yml) | 选择 `public` 或 `private`，独立于 PR CI 验证中继行为。 |
 
 普通 Dart 和 Rust 改动通过 CI 测试验证，不生成安装包。PR 原生验证每个受影响的平台选择一种代表性架构；共享依赖、FFI 和构建配置可能需要验证四个平台。仅修改版本号不触发原生构建。新提交会取消同一 PR 的旧构建，手动构建和签名发布构建则彼此独立。预览包支持 Android ARM64 和 x86_64、macOS Apple 芯片和 Intel、Windows x64、Linux x64。产物保留七天，Android 预览使用调试签名。应用内更新需要发行配置，预览包关闭更新。
+
+通用 CI 为 Dart 改动选择 Flutter 检查，为应用共享代码和相关测试改动选择桌面数据测试，为 Rust 改动执行 Linux、macOS 和 Windows 上的 Rust 测试，为发布脚本、工作流及相关桌面辅助代码改动选择脚本检查。纯文档改动跳过这些耗时任务。未知路径、共享依赖、桥接代码、CI 策略改动或无法比较基准时，运行完整矩阵。`CI result` 汇总所有选中的检查，原生构建验证仍独立执行。Rust 依赖按 runner 缓存，仅 main 分支推送成功时保存缓存。发布流程在构建签名安装包前，必须对候选提交通过完整测试矩阵。
 
 ## 初次配置发布凭据
 
