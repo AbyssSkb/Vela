@@ -14,6 +14,7 @@ import 'package:vela/src/rust/frb_generated.dart';
 
 import 'peer_test_utils.dart';
 import 'support/fakes.dart';
+import 'support/home_environment.dart';
 
 class SlotNode extends FakeNode {
   final first = Completer<IncomingRequest>();
@@ -67,8 +68,9 @@ class SlotJob extends FakeTransferJob {
 }
 
 class TextOffer implements IncomingRequest {
-  TextOffer(this.name);
+  TextOffer(this.name, {this.receiveGate});
   final String name;
+  final Completer<void>? receiveGate;
   int receives = 0;
 
   @override
@@ -90,6 +92,7 @@ class TextOffer implements IncomingRequest {
     transfer.start();
     final file = File('$directory/$name.txt');
     try {
+      if (receiveGate != null) await receiveGate!.future;
       await file.writeAsString('message');
       return file.path;
     } finally {
@@ -115,6 +118,61 @@ Future<void> pumpUntil(WidgetTester tester, bool Function() ready) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
+
+  testWidgets('a destination picker cannot replace an active receive', (
+    tester,
+  ) async {
+    final node = SlotNode();
+    await withHomeTestEnvironment(
+      tester,
+      devices: PeerState(peers: {peerId: 'Phone'}),
+      api: FakeRustApi(node),
+      run: (directory) async {
+        SharedPreferences.setMockInitialValues({'auto_accept_test': true});
+        await tester.pumpWidget(
+          const VelaApp(
+            profile: 'test',
+            initialLanguage: 'en',
+            initialAppearance: 'light',
+            initialDiagnosticsEnabled: false,
+          ),
+        );
+        final dynamic home = tester.state(find.byType(HomePage));
+        await waitForHome(
+          tester,
+          () =>
+              find.byKey(const ValueKey('peer-$peerId')).evaluate().isNotEmpty,
+        );
+        final destination = Completer<String?>();
+        final restore = home.restoreReceivedFolder(
+          '${directory.path}/archive.vela-folder.zip',
+          chooseDestination: () => destination.future,
+        ) as Future<void>;
+        final gate = Completer<void>();
+        final offer = TextOffer('during-picker', receiveGate: gate);
+        node.first.complete(offer);
+        try {
+          await waitForHome(tester, () => offer.receives == 1);
+          final job = home.activeTransfer;
+          expect(home.contentOperationActive, isTrue);
+          destination.complete(directory.path);
+          await restore;
+          expect(home.activeTransfer, same(job));
+          expect(home.contentOperationActive, isTrue);
+          expect(home.folderOperation, isFalse);
+          expect(node.jobs.single.cancellations, 0);
+          expect(
+            home.lastMessage,
+            lookupAppLocalizations(const Locale('en')).transferBusy,
+          );
+        } finally {
+          gate.complete();
+        }
+        await waitForHome(tester, () => !home.contentOperationActive);
+        expect(home.historyStore.records.value.length, 1);
+      },
+    );
+  });
 
   for (final failPreparation in [true, false]) {
     testWidgets(
