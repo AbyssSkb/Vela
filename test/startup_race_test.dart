@@ -303,13 +303,15 @@ void main() {
       await tester.pump();
       await waitUntil(tester, () => identical(home.node, second));
       expect(store.records, same(notifier));
-      expect(notifier.value.map((item) => item.name), ['second', 'first']);
-      expect(notifications, 2);
+      expect(notifier.value, isEmpty);
+      expect(notifications, 0);
       platform.release.complete();
       await tester.runAsync(() async {
         await writeFirst;
         await writeSecond;
       });
+      expect(notifier.value.map((item) => item.name), ['second', 'first']);
+      expect(notifications, 2);
       final saved = await platform.getAll();
       expect(
         TransferRecord.decode(saved['flutter.history_test'] as String)

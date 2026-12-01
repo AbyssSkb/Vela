@@ -13,6 +13,7 @@ class TransferHistoryStore {
   late SharedPreferences _prefs;
   bool _loaded = false;
   Future<void> _writes = Future.value();
+  List<TransferRecord>? _pending;
 
   void load(SharedPreferences prefs) {
     _prefs = prefs;
@@ -25,38 +26,48 @@ class TransferHistoryStore {
     }
   }
 
-  Future<void> _write() {
-    final write = _writes.then((_) async {
-      if (!await _prefs.setString(
-        'history_$profile',
-        jsonEncode(records.value.map((item) => item.toJson()).toList()),
-      )) {
-        throw StateError('history write failed');
-      }
-    });
-    _writes = write.catchError((Object _) {});
-    return write;
+  Future<T> _enqueue<T>(Future<T> Function() action) {
+    final result = _writes.then((_) => action());
+    _writes = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
   }
 
-  Future<void> add(TransferRecord record) async {
-    records.value = [record, ...records.value];
-    await _write();
+  Future<void> _write(List<TransferRecord> next) async {
+    // Keep unsuccessful mutations for the next write without publishing them
+    // as saved history. A node restart must not discard pending mutations.
+    _pending = next;
+    if (!await _prefs.setString(
+      'history_$profile',
+      jsonEncode(next.map((item) => item.toJson()).toList()),
+    )) {
+      throw StateError('history write failed');
+    }
+    _pending = null;
+    records.value = next;
   }
+
+  Future<void> add(TransferRecord record) => addAll([record]);
+
+  Future<void> addAll(List<TransferRecord> additions) => _enqueue(() async {
+    if (additions.isEmpty) return;
+    await _write([...additions.reversed, ...(_pending ?? records.value)]);
+  });
 
   Future<bool> remove(
     Iterable<TransferRecord> items, {
     required bool deleteFiles,
     Future<void> Function(String)? deleteFile,
-  }) async {
+  }) => _enqueue(() async {
     final result = await deleteFilesAndSelectRemovableRecords(
       items.toList(),
       deleteFiles: deleteFiles,
       deleteFile: deleteFile,
     );
-    records.value = records.value
-        .where((item) => !result.removed.contains(item))
-        .toList();
-    await _write();
+    await _write(
+      (_pending ?? records.value)
+          .where((item) => !result.removed.contains(item))
+          .toList(),
+    );
     return result.failed;
-  }
+  });
 }
