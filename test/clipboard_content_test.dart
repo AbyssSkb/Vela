@@ -104,4 +104,19 @@ void main() {
       ]);
     },
   );
+
+  test('Windows clipboard write errors reach the caller', () async {
+    const windows = PlatformClipboard(platform: TargetPlatform.windows);
+    messenger.setMockMethodCallHandler(PlatformClipboard.channel, (call) async {
+      throw PlatformException(code: 'clipboard');
+    });
+    await expectLater(
+      windows.writeFiles([r'C:\Example files\a.txt']),
+      throwsA(isA<PlatformException>()),
+    );
+    await expectLater(
+      windows.writeImage(Uint8List.fromList([1, 2, 3])),
+      throwsA(isA<PlatformException>()),
+    );
+  });
 }

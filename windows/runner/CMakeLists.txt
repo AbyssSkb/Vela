@@ -9,6 +9,7 @@ project(runner LANGUAGES CXX)
 add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
   "desktop_integration.cpp"
+  "clipboard.cpp"
   "main.cpp"
   "utils.cpp"
   "win32_window.cpp"
@@ -37,8 +38,14 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
-target_link_libraries(${BINARY_NAME} PRIVATE shell32 ole32 advapi32 iphlpapi winhttp)
+target_link_libraries(${BINARY_NAME} PRIVATE shell32 ole32 advapi32 iphlpapi winhttp gdiplus shlwapi)
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
+
+add_executable(vela_clipboard_test EXCLUDE_FROM_ALL "clipboard_test.cpp" "clipboard.cpp")
+target_compile_features(vela_clipboard_test PRIVATE cxx_std_17)
+set_property(TARGET vela_clipboard_test PROPERTY MSVC_RUNTIME_LIBRARY
+  "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+target_link_libraries(vela_clipboard_test PRIVATE shell32 ole32 gdiplus shlwapi)

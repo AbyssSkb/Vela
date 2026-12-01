@@ -72,6 +72,8 @@ case "$PLATFORM" in
     fi
     cmake --build build/windows/x64 --config Release --target vela_updater_test
     build/windows/x64/runner/Release/vela_updater_test.exe
+    cmake --build build/windows/x64 --config Release --target vela_clipboard_test
+    build/windows/x64/runner/Release/vela_clipboard_test.exe
     ;;
   linux)
     flutter build linux --release "${defines[@]}"

@@ -35,6 +35,9 @@ class DesktopIntegration {
   void HandleFiles(
       const flutter::MethodCall<flutter::EncodableValue>& call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
+  void HandleClipboard(
+      const flutter::MethodCall<flutter::EncodableValue>& call,
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
   HWND window_;
   UINT taskbar_created_;
@@ -53,6 +56,7 @@ class DesktopIntegration {
   std::wstring completed_label_ = L"Transfer complete";
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> background_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> files_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> clipboard_;
 };
 
 #endif  // RUNNER_DESKTOP_INTEGRATION_H_
