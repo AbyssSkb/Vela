@@ -71,6 +71,8 @@ python3 -m unittest discover -s packaging/linux -p 'test_*.py'
 
 Use GitHub for full Flutter analysis, Flutter and Rust tests, and installation packages. Flutter tests use mock Rust and platform interfaces. For changes to system sharing, sleep, background receiving, updates, or networking, include the actual device checks you ran and their results. The two-instance debug drivers in `test_driver/` can change the system clipboard. [CI](https://github.com/AbyssSkb/Vela/actions/workflows/ci.yml) · [Installation packages](https://github.com/AbyssSkb/Vela/actions/workflows/build.yml) · [External relay tests](.github/workflows/relay-tests.yml)
 
+PRs automatically validate affected native platforms. Ordinary Dart/Rust changes do not build installers; for a device preview, run the installation packages workflow manually and select the needed platform and architecture. Packaging changes validate the affected package targets. [Workflow selection](docs/releasing.md#workflows)
+
 ## Release changes
 
 Check update behavior with a signed package when a change affects release or installation. Review identity and file retention, busy-state gating, and rejection of tampered packages. The release guide covers signing, drafts, and update feeds. [Release guide](docs/releasing.md)

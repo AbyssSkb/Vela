@@ -8,6 +8,12 @@ on:
         type: string
         required: true
 
+      target:
+        description: Desktop package to verify
+        type: choice
+        required: true
+        default: all
+        options: [all, windows-x64, linux-x64]
 permissions:
   contents: read
   actions: read
@@ -15,16 +21,12 @@ permissions:
 jobs:
   startup:
     name: Loader and window (${{ matrix.target }})
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.target == 'windows-x64' && 'windows-2022' || 'ubuntu-22.04' }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - target: windows-x64
-            runner: windows-2022
-          - target: linux-x64
-            runner: ubuntu-22.04
+        target: ${{ fromJSON(inputs.target == 'all' && '["windows-x64","linux-x64"]' || format('["{0}"]', inputs.target)) }}
     steps:
       - name: Validate source run
         shell: bash
