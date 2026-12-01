@@ -19,9 +19,11 @@ Public betas use the rolling `updates` feeds. Split stable and beta update chann
 1. Merge the proposed `pubspec.yaml` version through the PR workflow. Push the matching `v*` tag to prepare a draft. For an existing tag, run **Release** manually with `tag` set and `publish=false`. [Repository workflow](../AGENTS.md)
 2. Confirm the draft points to the intended tag and commit. Check all five public installers, update feeds, payloads, and `SHA256SUMS`. Android x86_64 is a preview test target. Record clean-install and previous-version upgrade results for the candidate. [Release acceptance checklist](launch-checklist.md)
 3. Write English notes in the draft. Use the release layout and link the English and Chinese user guides at the release tag. Check that the download links lead to the uploaded assets. [Release notes layout](../AGENTS.md#github-releases)
-4. Sign in to `gh` with access to the draft. Use the candidate's tag in the fingerprint command.
+4. Sign in to `gh` with access to the draft. From a checkout of the candidate tag, verify the assets and calculate the fingerprint.
 
    ```sh
+   GH_REPO=AbyssSkb/Vela VELA_UPDATE_PUBLIC_KEY="$(gh variable get VELA_UPDATE_PUBLIC_KEY)" \
+     python3 tool/release/publication.py verify v0.1.0-beta.3
    GH_REPO=AbyssSkb/Vela python3 tool/release/publication.py fingerprint v0.1.0-beta.3
    ```
 
@@ -31,7 +33,7 @@ Public betas use the rolling `updates` feeds. Split stable and beta update chann
 
 Run **Release** manually with the reviewed `tag`, `publish=true`, and the approved `approved_fingerprint`. The workflow checks the fingerprint, publishes the same draft and assets, then refreshes the rolling `updates` feeds. Open the public version and check that the feeds point to it.
 
-If the version is public and refreshing the feeds failed, rerun with the same tag and approved fingerprint. Publish a new version and tag to replace a broken installer.
+If the version is public and refreshing the feeds failed, rerun with the same tag and approved fingerprint. Publication verifies every manifest against the pinned key and the versioned asset's target, build, URL, size, and SHA-256, then checks each rolling feed after uploading; refreshing multiple feeds is not atomic. Publish a new version and tag to replace a broken installer.
 
 ## Workflows
 

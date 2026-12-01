@@ -133,7 +133,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.prepare.outputs.tag }}
           PUBLISH: 'false'
-        run: bash tool/release/publish.sh
+          VELA_UPDATE_PUBLIC_KEY: ${{ needs.prepare.outputs.public_key }}
+        run: |
+          bash tool/release/publish.sh
+          python tool/release/publication.py verify "$TAG"
 
   publish:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
@@ -153,6 +156,7 @@ jobs:
           TAG: ${{ inputs.tag }}
           PUBLISH: 'true'
           APPROVED_FINGERPRINT: ${{ inputs.approved_fingerprint }}
+          VELA_UPDATE_PUBLIC_KEY: ${{ vars.VELA_UPDATE_PUBLIC_KEY }}
         run: |
           : "${APPROVED_FINGERPRINT:?Supply the reviewed draft fingerprint.}"
           if [[ ! -f tool/release/publication.py ]]; then

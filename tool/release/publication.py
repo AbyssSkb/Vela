@@ -9,7 +9,7 @@ import re
 import subprocess
 import tempfile
 
-from feeds import required_artifacts
+from feeds import required_artifacts, verify_file_signature, verify_manifest
 from version import parse_version, precedence, read_version
 
 
@@ -68,6 +68,69 @@ def prepare(tag: str, version: dict) -> None:
         gh("release", "upload", tag, *map(str, sorted(directory.glob("*"))), "--clobber")
 
 
+def verify_release_assets(repo: str, tag: str, version: dict, release: dict,
+                          directory: Path) -> list[Path]:
+    if release["tagName"] != tag or release["isPrerelease"] != version["prerelease"]:
+        raise ValueError("The release metadata does not match its version")
+    pinned_key = os.environ.get("VELA_UPDATE_PUBLIC_KEY", "")
+    if not pinned_key:
+        raise ValueError("VELA_UPDATE_PUBLIC_KEY is required to verify update manifests")
+    targets = required_artifacts(version["version"])
+    packages = [*targets.values(), *(f"Vela-{version['version']}-macos-{arch}.dmg"
+                                     for arch in ("arm64", "x64"))]
+    feeds = [f"{target}.json" for target in targets]
+    assets = {asset["name"]: asset for asset in release["assets"]}
+    for name in (*packages, *feeds, "SHA256SUMS"):
+        asset = assets.get(name)
+        if (not asset or asset["state"] != "uploaded" or
+                type(asset["size"]) is not int or asset["size"] <= 0 or
+                not re.fullmatch(r"sha256:[0-9a-f]{64}", asset["digest"] or "")):
+            raise ValueError(f"Missing or incomplete release asset: {name}")
+
+    patterns = [argument for name in (*feeds, "SHA256SUMS") for argument in ("--pattern", name)]
+    gh("release", "download", tag, *patterns, "--dir", str(directory))
+    paths = [directory / name for name in feeds]
+    sums = directory / "SHA256SUMS"
+    for path in (*paths, sums):
+        if not path.is_file() or path.stat().st_size > 64 * 1024:
+            raise ValueError(f"Missing or oversized metadata asset: {path.name}")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if f"sha256:{digest}" != assets[path.name]["digest"]:
+            raise ValueError(f"Downloaded asset changed: {path.name}")
+    checksums = {}
+    for line in sums.read_text().splitlines():
+        digest, name = line.split(maxsplit=1)
+        if name in checksums or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError("Invalid or duplicate package checksum")
+        checksums[name] = digest
+    for name in packages:
+        if assets[name]["digest"] != f"sha256:{checksums.get(name)}":
+            raise ValueError(f"Package checksum mismatch: {name}")
+    for target, name in targets.items():
+        platform, arch = target.split("-")
+        asset = assets[name]
+        if asset["size"] > 1024 * 1024 * 1024:
+            raise ValueError(f"Update asset exceeds the client size limit: {name}")
+        archive_signature = verify_manifest(directory / f"{target}.json", pinned_key, {
+            "version": version["version"], "build": version["build"],
+            "platform": platform, "arch": arch,
+            "url": f"https://github.com/{repo}/releases/download/{tag}/{name}",
+            "sha256": checksums[name], "size": asset["size"],
+        })
+        if archive_signature is not None:
+            gh("release", "download", tag, "--pattern", name, "--dir", str(directory))
+            archive = directory / name
+            if not archive.is_file() or archive.stat().st_size != asset["size"]:
+                raise ValueError(f"Downloaded archive size mismatch: {name}")
+            with archive.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            if digest != checksums[name]:
+                raise ValueError(f"Downloaded archive checksum mismatch: {name}")
+            verify_file_signature(archive, pinned_key, archive_signature)
+            archive.unlink()
+    return paths
+
+
 def publish(repo: str, tag: str, version: dict, commit: str) -> None:
     approved = os.environ.get("APPROVED_FINGERPRINT", "")
     if not re.fullmatch(r"[0-9a-f]{64}", approved):
@@ -76,32 +139,9 @@ def publish(repo: str, tag: str, version: dict, commit: str) -> None:
     release = json.loads(gh("release", "view", tag, "--json", RELEASE_FIELDS))
     if draft_fingerprint(release, commit) != approved:
         raise ValueError("The release differs from the approved draft")
-    if release["tagName"] != tag or release["isPrerelease"] != version["prerelease"]:
-        raise ValueError("The release metadata does not match its version")
-
-    targets = required_artifacts(version["version"])
-    packages = [*targets.values(), *(f"Vela-{version['version']}-macos-{arch}.dmg"
-                                     for arch in ("arm64", "x64"))]
-    feeds = [f"{target}.json" for target in targets]
-    assets = {asset["name"]: asset for asset in release["assets"]}
-    for name in (*packages, *feeds, "SHA256SUMS"):
-        asset = assets.get(name)
-        if (not asset or asset["state"] != "uploaded" or not asset["size"] or
-                not re.fullmatch(r"sha256:[0-9a-f]{64}", asset["digest"] or "")):
-            raise ValueError(f"Missing or incomplete release asset: {name}")
 
     with tempfile.TemporaryDirectory(prefix="vela-publication-") as directory:
-        gh("release", "download", tag, "--pattern", "*.json", "--pattern", "SHA256SUMS", "--dir", directory)
-        paths = [Path(directory) / name for name in feeds]
-        sums = Path(directory) / "SHA256SUMS"
-        for path in (*paths, sums):
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            if f"sha256:{digest}" != assets[path.name]["digest"]:
-                raise ValueError(f"Downloaded asset changed: {path.name}")
-        checksums = dict(line.split(maxsplit=1)[::-1] for line in sums.read_text().splitlines())
-        for name in packages:
-            if assets[name]["digest"] != f"sha256:{checksums.get(name)}":
-                raise ValueError(f"Package checksum mismatch: {name}")
+        paths = verify_release_assets(repo, tag, version, release, Path(directory))
 
         current = json.loads(gh("release", "view", tag, "--json", RELEASE_FIELDS))
         if draft_fingerprint(current, tag_commit(repo, tag)) != approved:
@@ -114,11 +154,19 @@ def publish(repo: str, tag: str, version: dict, commit: str) -> None:
                "Machine-readable update feeds. Download installers from a versioned Vela release.")
         # Publish the installers before the rolling feeds advertise them.
         gh("release", "upload", "updates", *map(str, paths), "--clobber")
+        rolling = json.loads(gh("release", "view", "updates", "--json", "assets"))
+        rolling_assets = {asset["name"]: asset for asset in rolling["assets"]}
+        for path in paths:
+            asset = rolling_assets.get(path.name)
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            if (not asset or asset["state"] != "uploaded" or
+                    asset["size"] != path.stat().st_size or asset["digest"] != f"sha256:{digest}"):
+                raise ValueError(f"Rolling feed verification failed: {path.name}; rerun approved publication")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("check-version", "prepare", "publish", "fingerprint"))
+    parser.add_argument("operation", choices=("check-version", "prepare", "verify", "publish", "fingerprint"))
     parser.add_argument("tag")
     args = parser.parse_args()
     repo, tag = os.environ["GH_REPO"], args.tag
@@ -136,6 +184,11 @@ def main() -> None:
     check_version(repo, tag, version)
     if args.operation == "prepare":
         prepare(tag, version)
+    elif args.operation == "verify":
+        release = json.loads(gh("release", "view", tag, "--json", RELEASE_FIELDS))
+        with tempfile.TemporaryDirectory(prefix="vela-publication-") as directory:
+            verify_release_assets(repo, tag, version, release, Path(directory))
+        print(f"Verified all update manifests and package metadata for {tag}")
     elif args.operation == "publish":
         publish(repo, tag, version, commit)
 
