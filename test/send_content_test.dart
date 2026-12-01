@@ -25,6 +25,8 @@ class RecordingNode extends fakes.FakeNode {
   Completer<void>? sendGate;
   String? nextFailure;
   TransferProgress? currentProgress;
+  bool cancelCompletesSend = false;
+  int cancelCalls = 0;
   @override
   TransferJob newTransferJob() => RecordingTransferJob(this);
 }
@@ -34,6 +36,15 @@ class RecordingTransferJob extends fakes.FakeTransferJob {
   final RecordingNode node;
   @override
   TransferProgress progress() => node.currentProgress ?? super.progress();
+
+  @override
+  void cancel() {
+    node.cancelCalls++;
+    final gate = node.sendGate;
+    if (node.cancelCompletesSend && gate != null && !gate.isCompleted) {
+      gate.completeError(StateError('[vela:cancelled] transfer cancelled'));
+    }
+  }
 
   @override
   Future<void> sendFile({
@@ -754,6 +765,81 @@ void main() {
     },
     skip: !(Platform.isMacOS || Platform.isAndroid),
   );
+
+  for (final duringSend in [false, true]) {
+    testWidgets(
+      'stopped Android share service cancels ${duringSend ? 'active send' : 'preparation'}',
+      (tester) async {
+        final node = RecordingNode()
+          ..sendGate = Completer<void>()
+          ..cancelCompletesSend = true;
+        await withHomeTestEnvironment(
+          tester,
+          devices: onlyPhone,
+          api: fakes.FakeRustApi(node),
+          run: (directory) async {
+            await openHome(tester);
+            final staged = File('${directory.path}/Shared.txt')
+              ..writeAsStringSync('shared');
+            final materialized = Completer<String>();
+            var materializationStarted = false;
+            var waiting = true;
+            String? completed;
+            final messenger = tester.binding.defaultBinaryMessenger;
+            const share = MethodChannel('vela/share');
+            const clipboard = MethodChannel('vela/clipboard');
+            Future<void> event(String name, [Object? arguments]) =>
+                messenger.handlePlatformMessage(
+                  share.name,
+                  const StandardMethodCodec().encodeMethodCall(
+                    MethodCall(name, arguments),
+                  ),
+                  (_) {},
+                );
+            messenger.setMockMethodCallHandler(share, (call) async {
+              if (call.method == 'completeConfirmed') {
+                completed = call.arguments as String;
+              }
+              if (!waiting || call.method != 'takeConfirmed') return null;
+              waiting = false;
+              return {
+                'uris': ['content://test/file'],
+                'preferredPeer': fakes.peerId,
+                'serviceRequest': 'current-request',
+              };
+            });
+            messenger.setMockMethodCallHandler(clipboard, (_) async {
+              materializationStarted = true;
+              return materialized.future;
+            });
+            addTearDown(
+              () => messenger.setMockMethodCallHandler(clipboard, null),
+            );
+            await event('confirmedAvailable');
+            await waitForHome(tester, () => materializationStarted);
+            if (duringSend) {
+              materialized.complete(staged.path);
+              await waitForHome(tester, () => node.attemptedPath != null);
+              await event('confirmedCancelled', ['previous-request']);
+              expect(node.cancelCalls, 0);
+            }
+            await event('confirmedCancelled', ['current-request']);
+            if (!duringSend) materialized.complete(staged.path);
+            await waitForHome(tester, () => completed != null);
+            expect(completed, 'current-request');
+            expect(node.sentPeer, isNull);
+            expect(node.attemptedPath != null, duringSend);
+            if (duringSend) expect(node.cancelCalls, greaterThan(0));
+            expect(staged.existsSync(), isFalse);
+            final dynamic home = tester.state(find.byType(HomePage));
+            expect(home.contentOperationActive, isFalse);
+            expect(home.pendingShare, isNull);
+          },
+        );
+      },
+      skip: !(Platform.isMacOS || Platform.isAndroid),
+    );
+  }
 
   for (final targetStillPaired in [true, false]) {
     testWidgets(

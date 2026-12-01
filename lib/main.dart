@@ -406,6 +406,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Future<void> _shareReads = Future.value();
   bool _confirmedShareAvailable = Platform.isAndroid;
   bool _confirmedShareActive = false;
+  final _cancelledConfirmedRequests = <String>{};
+  String? _confirmedServiceRequest;
+  TransferJob? _confirmedServiceJob;
   ({String? name, Future<String>? resolvedName, Completer<String?> recipient})?
   _homeSend;
   ({
@@ -625,6 +628,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             await _retryFromUI();
           }
           unawaited(_sendNextConfirmedShare());
+        } else if (call.method == 'confirmedCancelled') {
+          if (_confirmedShareActive && call.arguments is List) {
+            _cancelledConfirmedRequests.addAll(
+              (call.arguments as List).whereType<String>(),
+            );
+            if (_cancelledConfirmedRequests.contains(
+                  _confirmedServiceRequest,
+                ) &&
+                _confirmedServiceJob != null &&
+                identical(activeTransfer, _confirmedServiceJob)) {
+              if (mounted) setState(() => cancelling = true);
+              _confirmedServiceJob!.cancel();
+            }
+          }
         } else if (call.method == 'sendMenuFiles' && Platform.isMacOS) {
           await _sendMenuFiles(call.arguments);
         }
@@ -1133,19 +1150,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           if (payload == null) return;
           _confirmedShareAvailable = true;
           request = payload['serviceRequest'] as String?;
-          if (mounted) await _sendConfirmedShare(PendingShare.fromMap(payload));
+          _confirmedServiceRequest = request;
+          if (mounted && !_cancelledConfirmedRequests.contains(request)) {
+            await _sendConfirmedShare(PendingShare.fromMap(payload), request);
+          }
         } catch (e) {
           debugPrint('Could not send content from another app: $e');
           if (mounted) {
-            final message = sendErrorMessage(
-              e,
-              transferStarted: false,
-              clipboard: false,
-              shared: true,
-              translations: t,
-            );
+            final cancelled = _cancelledConfirmedRequests.contains(request);
+            final message = cancelled
+                ? t.transferCancelled
+                : sendErrorMessage(
+                    e,
+                    transferStarted: false,
+                    clipboard: false,
+                    shared: true,
+                    translations: t,
+                  );
             _finishSystemTransfer(message);
-            _message(message, kind: NoticeKind.error);
+            _message(
+              message,
+              kind: cancelled ? NoticeKind.info : NoticeKind.error,
+            );
           }
         } finally {
           if (request != null) {
@@ -1162,16 +1188,23 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       });
     } finally {
       _confirmedShareActive = false;
+      _confirmedServiceRequest = null;
+      _confirmedServiceJob = null;
+      _cancelledConfirmedRequests.clear();
     }
   }
 
-  Future<void> _sendConfirmedShare(PendingShare share) async {
+  Future<void> _sendConfirmedShare(PendingShare share, String? request) async {
     final recipient = share.preferredPeer;
     if (recipient == null) throw const FormatException('Missing share device');
     final revision = pairedDevices?.pairingRevisionFor(recipient);
-    final prepared = await _prepareShare(share);
-    if (!mounted) {
+    final prepared = await _prepareShare(
+      share,
+      isCancelled: () => _cancelledConfirmedRequests.contains(request),
+    );
+    if (!mounted || _cancelledConfirmedRequests.contains(request)) {
       await _cleanupPrepared(prepared);
+      if (mounted) _message(t.transferCancelled);
       return;
     }
     if (!_canSendTo(recipient, revision)) {
@@ -1193,6 +1226,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _sendDeviceName(recipient),
       _createSendSession(prepared),
       confirmedShare: true,
+      serviceRequest: request,
     );
   }
 
@@ -3437,10 +3471,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     TransferKind kind = TransferKind.file,
     bool clipboard = false,
     PendingShare? share,
+    bool Function()? isCancelled,
   }) async {
     final paths = <String>[];
     try {
       for (final uri in uris) {
+        if (isCancelled?.call() == true) {
+          throw StateError('[vela:cancelled] sharing service stopped');
+        }
         final path = await clipboardChannel.invokeMethod<String>(
           'materialize',
           {'uri': uri},
@@ -3469,12 +3507,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  Future<PreparedTransfer> _prepareShare(PendingShare share) {
+  Future<PreparedTransfer> _prepareShare(
+    PendingShare share, {
+    bool Function()? isCancelled,
+  }) {
     if (share.paths != null) {
       return Future.value(PreparedTransfer(paths: share.paths!, share: share));
     }
     if (share.uris case final uris?) {
-      return _materializeUris(uris, share: share);
+      return _materializeUris(uris, share: share, isCancelled: isCancelled);
     }
     return _writeTemporaryContent(
       utf8.encode(share.text!),
@@ -3696,6 +3737,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     String name,
     SendSession session, {
     bool confirmedShare = false,
+    String? serviceRequest,
     void Function(String)? onFailure,
   }) async {
     final content = session.content;
@@ -3711,6 +3753,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     activeSendOperations++;
     try {
       if (!mounted) return;
+      if (_cancelledConfirmedRequests.contains(serviceRequest)) {
+        throw StateError('[vela:cancelled] sharing service stopped');
+      }
       if (!_canResumeSend || (!confirmedShare && _failedSend != null)) {
         throw StateError(t.transferBusy);
       }
@@ -3718,6 +3763,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       final path = content.paths.first;
       if (!await File(path).exists()) throw StateError(t.fileUnavailable);
       if (!mounted) return;
+      if (_cancelledConfirmedRequests.contains(serviceRequest)) {
+        throw StateError('[vela:cancelled] sharing service stopped');
+      }
       if (!_canResumeSend || (!confirmedShare && _failedSend != null)) {
         throw StateError(t.transferBusy);
       }
@@ -3728,6 +3776,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         contentName: contentName,
         peerType: peerTypes[id],
       );
+      if (serviceRequest != null) _confirmedServiceJob = sendingJob;
       setState(() {
         contentOperationActive = true;
         activity = t.connectingTo(name);
@@ -3743,6 +3792,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           kind: content.kind.wireName,
         );
       }
+      if (serviceRequest != null) _confirmedServiceJob = null;
       sendCompleted = true;
       _recordDiagnostic('sent', id);
       if (mounted) {
