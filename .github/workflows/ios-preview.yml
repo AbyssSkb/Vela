@@ -2,22 +2,48 @@ name: iOS and iPadOS preview
 
 on:
   pull_request:
-    paths:
-      - 'ios/**'
-      - 'integration_test/ios_startup_test.dart'
-      - '.github/workflows/ios-preview.yml'
+  workflow_call:
+    inputs:
+      ref:
+        description: Exact candidate commit to validate on the iPad simulator
+        type: string
+        required: true
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-preview-${{ github.ref }}
-  cancel-in-progress: true
+  group: ios-preview-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  plan:
+    name: Select iOS preview checks
+    runs-on: ubuntu-24.04
+    outputs:
+      ios: ${{ steps.select.outputs.ios }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Select simulator validation
+        id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [[ "$EVENT_NAME" == pull_request ]]; then
+            python3 tool/release/ci_checks.py --ios-preview --base HEAD^1 --github-output "$GITHUB_OUTPUT"
+          else
+            python3 tool/release/ci_checks.py --ios-preview --full --github-output "$GITHUB_OUTPUT"
+          fi
+
   simulator:
-    name: iPad simulator startup
+    name: iPad simulator startup and recovery
+    needs: plan
+    if: needs.plan.outputs.ios == 'true'
     runs-on: macos-26
     timeout-minutes: 45
     env:
@@ -27,6 +53,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
@@ -88,6 +115,7 @@ jobs:
             ${{ runner.temp }}/ipad-startup.xcresult
             ${{ runner.temp }}/ipad-runner.log
       - name: Archive the simulator app
+        if: github.event_name == 'workflow_dispatch' && inputs.ref == ''
         run: |
           flutter build ios --simulator --debug --no-pub
           preview="$RUNNER_TEMP/Vela-iPad-simulator"
@@ -99,7 +127,26 @@ jobs:
           cp rust_builder/cargokit/LICENSE "$preview/third-party-notices/CARGOKIT-LICENSE.txt"
           ditto -c -k --keepParent "$preview" "$RUNNER_TEMP/Vela-iPad-simulator.zip"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: github.event_name == 'workflow_dispatch' && inputs.ref == ''
         with:
           name: Vela-iPad-simulator
           path: ${{ runner.temp }}/Vela-iPad-simulator.zip
           if-no-files-found: error
+
+  result:
+    name: iOS preview result
+    needs: [plan, simulator]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require selected simulator validation
+        env:
+          PLAN: ${{ needs.plan.result }}
+          SELECTED: ${{ needs.plan.outputs.ios }}
+          SIMULATOR: ${{ needs.simulator.result }}
+        run: |
+          [[ "$PLAN" == success ]] || exit 1
+          case "$SELECTED:$SIMULATOR" in
+            true:success|false:skipped) ;;
+            *) echo "Unexpected iOS preview result: selected=$SELECTED result=$SIMULATOR"; exit 1 ;;
+          esac

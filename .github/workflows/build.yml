@@ -168,3 +168,21 @@ jobs:
       - name: Remove ephemeral signing files
         if: always() && matrix.platform == 'android'
         run: rm -f android/release.keystore android/key.properties
+
+  result:
+    name: Native validation result
+    needs: [plan, build]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require selected native validation
+        env:
+          PLAN: ${{ needs.plan.result }}
+          SELECTED: ${{ needs.plan.outputs.has_targets }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          [[ "$PLAN" == success ]] || exit 1
+          case "$SELECTED:$BUILD" in
+            true:success|false:skipped) ;;
+            *) echo "Unexpected native validation result: selected=$SELECTED result=$BUILD"; exit 1 ;;
+          esac

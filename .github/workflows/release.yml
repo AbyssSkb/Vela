@@ -86,8 +86,14 @@ jobs:
     with:
       ref: ${{ needs.prepare.outputs.commit }}
 
+  ios-preview:
+    needs: prepare
+    uses: ./.github/workflows/ios-preview.yml
+    with:
+      ref: ${{ needs.prepare.outputs.commit }}
+
   packages:
-    needs: [prepare, validation]
+    needs: [prepare, validation, ios-preview]
     uses: ./.github/workflows/build.yml
     with:
       ref: ${{ needs.prepare.outputs.commit }}

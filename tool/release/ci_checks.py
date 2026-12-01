@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 import subprocess
 import sys
+from build_matrix import changed_paths as changed_native_paths
 
 
 CHECKS = ('flutter', 'desktop_data', 'rust', 'release')
@@ -50,15 +51,42 @@ def select_checks(paths):
     return frozenset(checks)
 
 
+def select_ios_preview(paths):
+    for path in paths:
+        if path.endswith('.md') or path.startswith('docs/'):
+            continue
+        if (path.startswith(('ios/', 'lib/', 'assets/', 'rust/src/', 'rust_builder/',
+                             'integration_test/'))
+                or path in ('rust/Cargo.toml', 'rust/Cargo.lock', 'rust/cargokit.yaml',
+                            'pubspec.yaml', 'pubspec.lock', 'flutter_rust_bridge.yaml',
+                            '.metadata', 'l10n.yaml', '.github/workflows/ios-preview.yml',
+                            'tool/release/ci_checks.py', 'tool/release/test_ci_checks.py',
+                            'tool/release/build_matrix.py')):
+            return True
+    return False
+
+
+def changed_paths(base):
+    return subprocess.check_output([
+        'git', 'diff', '--no-renames', '--name-only', '-z', base, 'HEAD',
+    ]).decode('utf-8', errors='surrogateescape').split('\0')
+
+
 def changed_checks(base):
     try:
-        paths = subprocess.check_output([
-            'git', 'diff', '--no-renames', '--name-only', '-z', base, 'HEAD',
-        ]).decode('utf-8', errors='surrogateescape').split('\0')
+        paths = changed_paths(base)
     except subprocess.CalledProcessError:
         print('Unable to compare revisions; selecting complete CI.', file=sys.stderr)
         return ALL_CHECKS
     return select_checks(path for path in paths if path)
+
+
+def changed_ios_preview(base):
+    try:
+        return select_ios_preview(changed_native_paths(base))
+    except subprocess.CalledProcessError:
+        print('Unable to compare revisions; selecting iOS preview.', file=sys.stderr)
+        return True
 
 
 def main():
@@ -66,8 +94,14 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--base')
     mode.add_argument('--full', action='store_true')
+    parser.add_argument('--ios-preview', action='store_true')
     parser.add_argument('--github-output', type=Path, required=True)
     args = parser.parse_args()
+    if args.ios_preview:
+        selected = args.full or changed_ios_preview(args.base)
+        with args.github_output.open('a', encoding='utf-8') as output:
+            print(f'ios={str(selected).lower()}', file=output)
+        return
     checks = ALL_CHECKS if args.full else changed_checks(args.base)
     with args.github_output.open('a', encoding='utf-8') as output:
         for check in CHECKS:
