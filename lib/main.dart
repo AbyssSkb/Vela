@@ -933,12 +933,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   Future<void> _sendMenuFiles(Object? arguments) async {
     if (arguments is! Map ||
-        arguments['peer'] is! String ||
+        (arguments['peer'] != null && arguments['peer'] is! String) ||
         arguments['files'] is! List) {
       throw PlatformException(code: 'files', message: t.fileUnavailable);
     }
-    final recipient = arguments['peer'] as String;
-    if (!peers.containsKey(recipient)) {
+    final recipient = arguments['peer'] as String?;
+    if (recipient != null && !peers.containsKey(recipient)) {
       throw PlatformException(code: 'peer', message: t.sendDeviceChanged);
     }
     if (!mounted ||
@@ -962,7 +962,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     _dropsInProgress++;
     try {
-      final error = await _queueDrop(items, recipient, confirmed: true);
+      final error = await _queueDrop(
+        items,
+        recipient,
+        confirmed: recipient != null,
+      );
       if (error != null) throw PlatformException(code: 'send', message: error);
     } finally {
       _dropsInProgress--;

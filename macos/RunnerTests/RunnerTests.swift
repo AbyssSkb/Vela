@@ -47,13 +47,18 @@ class RunnerTests: XCTestCase {
     app.setMenuLanguage("en")
     let url = URL(fileURLWithPath: "/tmp/Report.pdf")
     let files = [["path": url.path]]
-    XCTAssertEqual(app.menuTargets(for: [url], files: files).items.last?.title, "Add a device…")
+    let empty = app.menuTargets(for: [url], files: files)
+    XCTAssertEqual(empty.items.last?.title, "Add a device…")
+    let pending = empty.items.last?.representedObject as? MenuFileSelection
+    XCTAssertNil(pending?.peer)
+    XCTAssertEqual(pending?.files.first?["path"] as? String, url.path)
     app.setMenuDevices([["id": "phone", "name": "Phone", "label": "Reachable"]])
     let menu = app.menuTargets(for: [url], files: files)
     XCTAssertEqual(menu.items.map(\.title), ["Send “Report.pdf” to", "Phone"])
     XCTAssertNotNil(menu.items.first?.view)
     XCTAssertFalse(menu.items[0].isEnabled)
     XCTAssertNotNil(menu.items.last?.action)
+    XCTAssertEqual((menu.items.last?.representedObject as? MenuFileSelection)?.peer, "phone")
   }
 
   func testDropTargetsShowBatchCountAndAccessibleDevicePresence() {

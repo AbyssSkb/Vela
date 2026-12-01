@@ -194,6 +194,65 @@ void main() {
     types: {fakes.peerId: 'mobile'},
   );
 
+  testWidgets('menu files remain pending while adding the first device', (
+    tester,
+  ) async {
+    final node = RecordingNode();
+    await withHomeTestEnvironment(
+      tester,
+      devices: PeerState(),
+      api: fakes.FakeRustApi(node),
+      run: (directory) async {
+        await tester.pumpWidget(
+          const VelaApp(
+            profile: 'test',
+            initialLanguage: 'en',
+            initialAppearance: 'light',
+            initialDiagnosticsEnabled: false,
+          ),
+        );
+        final dynamic home = tester.state(find.byType(HomePage));
+        await waitForHome(tester, () => home.node != null);
+        final file = File('${directory.path}/Report.txt');
+        file.writeAsStringSync('report');
+        final messenger = tester.binding.defaultBinaryMessenger;
+        unawaited(
+          messenger.handlePlatformMessage(
+            'vela/share',
+            const StandardMethodCodec().encodeMethodCall(
+              MethodCall('sendMenuFiles', {
+                'files': [
+                  {'path': file.path},
+                ],
+              }),
+            ),
+            (_) {},
+          ),
+        );
+        await waitForHome(tester, () => home.pendingShare != null);
+        expect(home.pendingShare.paths, [file.path]);
+        expect(node.attemptedPath, isNull);
+        await tester.runAsync(() async {
+          await home.pairedDevices.pair(fakes.peerId, 'Phone', 'mobile');
+        });
+        await waitForHome(
+          tester,
+          () => find
+              .byKey(const ValueKey('peer-${fakes.peerId}'))
+              .evaluate()
+              .isNotEmpty,
+        );
+        expect(home.pendingShare.paths, [file.path]);
+        expect(node.attemptedPath, isNull);
+        await tester.tap(find.byKey(const ValueKey('choose-share-device')));
+        await waitForHome(tester, () => node.sentPeer != null);
+        expect(node.sentPeer, fakes.peerId);
+        expect(node.sentText, 'report');
+        await waitForHome(tester, () => home.pendingShare == null);
+      },
+    );
+  }, skip: !Platform.isMacOS);
+
   testWidgets('one recipient is named before sending and on its receipt', (
     tester,
   ) async {

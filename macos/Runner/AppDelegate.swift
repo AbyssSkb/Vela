@@ -79,8 +79,8 @@ private struct MenuOffer {
   let decide: (String, Bool) -> Void
 }
 
-private struct MenuFileSelection {
-  let peer: String
+struct MenuFileSelection {
+  let peer: String?
   let files: [[String: Any]]
 }
 
@@ -549,7 +549,10 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
       targets.addItem(item)
     }
     if targets.items.count == 1 {
-      targets.addItem(menuItem(menuIsChinese ? "添加设备…" : "Add a device…", action: #selector(showWindow)))
+      let item = menuItem(menuIsChinese ? "添加设备…" : "Add a device…",
+                          action: #selector(sendMenuSelection(_:)))
+      item.representedObject = MenuFileSelection(peer: nil, files: files)
+      targets.addItem(item)
     }
     return targets
   }
@@ -559,6 +562,7 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
       let window = NSApp.windows.compactMap({ $0 as? MainFlutterWindow }).first else { return }
     menuSendError = nil
     updateMenuLight()
+    if selection.peer == nil { showWindow() }
     window.sendMenuFiles(selection.files, to: selection.peer) { [weak self] error in
       guard let self else { return }
       menuSendError = error
