@@ -38,7 +38,7 @@ class ReceivingTileService : TileService() {
         super.onClick()
         val service = Intent(this, ReceivingService::class.java)
         val previous = ReceivingService.isEnabled(this)
-        val enabled = !ReceivingService.running
+        val enabled = !previous
         ReceivingService.setEnabled(this, enabled)
         try {
             if (enabled) ContextCompat.startForegroundService(this, service)
@@ -57,13 +57,15 @@ class ReceivingTileService : TileService() {
     private fun updateTile() {
         val app = application as VelaApplication
         val ready = ReceivingService.ready(app)
+        val enabled = ReceivingService.isEnabled(this)
         qsTile?.apply {
-            state = if (ready) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+            state = if (enabled) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 subtitle = getString(when {
+                    !enabled -> R.string.background_tile_off
                     ready -> R.string.background_tile_ready
-                    !ReceivingService.running -> R.string.background_tile_off
-                    app.networkBlocked -> R.string.background_network_blocked
+                    ReceivingService.running && app.networkBlocked && app.nodeReady ->
+                        R.string.background_network_blocked
                     else -> R.string.background_tile_unready
                 })
             }

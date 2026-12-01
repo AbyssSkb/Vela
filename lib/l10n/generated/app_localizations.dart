@@ -1406,6 +1406,12 @@ abstract class AppLocalizations {
   /// **'Service running'**
   String get backgroundServiceReady;
 
+  /// No description provided for @backgroundNetworkBlocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Network access restricted'**
+  String get backgroundNetworkBlocked;
+
   /// No description provided for @settingsTroubleshooting.
   ///
   /// In en, this message translates to:

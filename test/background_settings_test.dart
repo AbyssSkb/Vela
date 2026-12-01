@@ -235,6 +235,18 @@ void main() {
         android.statusText(t, true, notificationBlocked),
         'Service running',
       );
+      const networkBlocked = {...notificationBlocked, 'networkBlocked': true};
+      expect(
+        android.statusText(t, true, networkBlocked),
+        'Network access restricted',
+      );
+      expect(android.needsAttention(true, networkBlocked), isTrue);
+      expect(android.needsAttention(false, networkBlocked), isFalse);
+      expect(android.recoverySettings(networkBlocked), isNull);
+      expect(
+        android.statusText(t, true, {...networkBlocked, 'nodeReady': false}),
+        t.backgroundServiceStopped,
+      );
       const lowPowerStandby = {
         ...notificationBlocked,
         'lowPowerStandbyEnabled': true,

@@ -385,6 +385,7 @@
   "backgroundSettingsOpenFailed": "Could not open system settings.",
   "backgroundCheckBattery": "Check battery settings",
   "backgroundServiceReady": "Service running",
+  "backgroundNetworkBlocked": "Network access restricted",
   "settingsTroubleshooting": "Troubleshooting",
   "userGuide": "User guide",
   "backgroundUnavailable": "Could not change background receiving. Check system settings.",
