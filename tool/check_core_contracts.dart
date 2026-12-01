@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import '../lib/content_kind.dart';
+import '../lib/peer_state.dart';
 import '../lib/prepared_transfer.dart';
 import '../lib/send_session.dart';
 import '../lib/transfer_failure.dart';
@@ -16,18 +19,53 @@ void check(bool condition, String message) {
 }
 
 Future<void> main() async {
-  for (final kind in TransferKind.values) {
+  // Literal names from v0.1.0-beta.12: a simultaneous encoder/decoder rename
+  // must not make an incompatible wire or persisted value look correct.
+  for (final entry in const {
+    'file': TransferKind.file,
+    'text': TransferKind.text,
+    'typed_text': TransferKind.typedText,
+    'image': TransferKind.image,
+    'clipboard_file': TransferKind.clipboardFile,
+    'batch': TransferKind.batch,
+  }.entries) {
     check(
-      TransferKind.fromWire(kind.wireName) == kind,
-      'Transfer kind round trip',
+      TransferKind.fromWire(entry.key) == entry.value &&
+          entry.value.wireName == entry.key,
+      'beta.12 transfer kind ${entry.key}',
     );
   }
-  for (final kind in HistoryKind.values) {
+  for (final entry in const {
+    'file': HistoryKind.file,
+    'text': HistoryKind.text,
+    'typed_text': HistoryKind.typedText,
+    'image': HistoryKind.image,
+    'clipboard_file': HistoryKind.clipboardFile,
+    'folder_archive': HistoryKind.folderArchive,
+  }.entries) {
     check(
-      HistoryKind.fromStorage(kind.storageName) == kind,
-      'History round trip',
+      HistoryKind.fromStorage(entry.key) == entry.value &&
+          entry.value.storageName == entry.key,
+      'beta.12 history kind ${entry.key}',
     );
   }
+  const oldPeers =
+      '{"version":2,"peers":{"a":"Phone","b":"Laptop"},"types":{"a":"mobile","b":"desktop"},"aliases":{"a":"Travel phone"}}';
+  final peers = PeerState.decode(oldPeers);
+  final encodedPeers = jsonDecode(peers.encode()) as Map;
+  check(
+    peers.containsDevice('a') &&
+        peers.reportedName('a') == 'Phone' &&
+        peers.deviceType('b') == 'desktop' &&
+        peers.displayName('a') == 'Travel phone' &&
+        encodedPeers['version'] == 2 &&
+        encodedPeers['peers']['a'] == 'Phone' &&
+        encodedPeers['peers']['b'] == 'Laptop' &&
+        encodedPeers['types']['a'] == 'mobile' &&
+        encodedPeers['types']['b'] == 'desktop' &&
+        encodedPeers['aliases']['a'] == 'Travel phone',
+    'beta.12 peer membership and aliases survive upgrade and remain readable by beta.12',
+  );
   check(
     TransferKind.batch.historyKind('x') == HistoryKind.file,
     'Batch history',

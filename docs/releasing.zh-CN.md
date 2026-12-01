@@ -16,14 +16,21 @@
 
 ## 准备和审阅草稿
 
-1. 通过 PR 合并 `pubspec.yaml` 中的候选版本，再推送对应的 `v*` 标签生成草稿。已有标签可手动运行 **Release**，填写 `tag` 并令 `publish=false`。 [仓库工作流程](../AGENTS.zh-CN.md)
-2. 核对草稿的标签和提交。检查五个公开安装包、更新源、更新包和 `SHA256SUMS`。Android x86_64 用于预览测试。记录候选版的全新安装和从上一版升级的结果。 [发布验收清单](launch-checklist.zh-CN.md)
-3. 在草稿中写英文发布说明，按格式链接该标签下的中英文使用指南。核对下载链接确实指向已上传的安装包。 [发布说明格式](../AGENTS.zh-CN.md#github-发行)
-4. 登录有草稿权限的 `gh`。在候选标签对应的检出版本中，核验资源并计算指纹。
+1. 通过 PR 合并 `pubspec.yaml` 中的候选版本，再推送对应的 `v*` 标签生成草稿。已有标签可选择该标签作为工作流 ref 手动运行 **Release**，填写同名 `tag` 并令 `publish=false`。按提示批准受保护的发布环境。 [仓库工作流程](../AGENTS.zh-CN.md)
+2. 核对草稿的标签和提交。记录 `candidate-build.json` 中成功的 Release run，在同一个标签上运行桌面安装启动测试，将 `run_id` 设为该 run、`target=all`。检查五个公开安装包、更新源、更新包和 `SHA256SUMS`。Android x86_64 用于预览测试。
+3. 在候选标签对应的检出版本中登录 `gh`，生成验收记录，按[发布验收清单](launch-checklist.zh-CN.md)填写实际结果，并将 `smokeRun` 设为成功的桌面安装启动测试 run ID。
+
+   ```sh
+   GH_REPO=AbyssSkb/Vela python3 tool/release/publication.py acceptance-template v0.1.0-beta.3 > /tmp/acceptance.json
+   # 按实际验收结果编辑 /tmp/acceptance.json 后上传。
+   gh release upload v0.1.0-beta.3 /tmp/acceptance.json --clobber
+   ```
+
+4. 在草稿中写英文发布说明，按格式链接该标签下的中英文使用指南，核对下载链接确实指向已上传的安装包。验证候选验收记录并计算指纹。 [发布说明格式](../AGENTS.zh-CN.md#github-发行)
 
    ```sh
    GH_REPO=AbyssSkb/Vela VELA_UPDATE_PUBLIC_KEY="$(gh variable get VELA_UPDATE_PUBLIC_KEY)" \
-     python3 tool/release/publication.py verify v0.1.0-beta.3
+     python3 tool/release/publication.py acceptance v0.1.0-beta.3
    GH_REPO=AbyssSkb/Vela python3 tool/release/publication.py fingerprint v0.1.0-beta.3
    ```
 
@@ -31,7 +38,7 @@
 
 ## 发布已确认的草稿
 
-手动运行 **Release**，填入审阅过的 `tag`、`publish=true` 和已确认的 `approved_fingerprint`。工作流会核对指纹、发布该草稿和资源，再刷新对应的测试版（`updates`）或稳定版（`updates-stable`）更新源。打开公开版本页，并检查对应渠道是否指向该版本。
+手动运行 **Release**，填入审阅过的 `tag`、`publish=true` 和已确认的 `approved_fingerprint`。工作流会在发布前核对指纹、候选构建、安装启动测试和验收记录。稳定版要求正式平台适用的设备检查、恢复及兼容性检查全部通过；预览版可明确记录失败或尚未执行的真机检查，由维护者接受其限制。工作流发布该草稿和资源，再刷新对应的测试版（`updates`）或稳定版（`updates-stable`）更新源。打开公开版本页，并检查对应渠道是否指向该版本。
 
 如果版本已公开但更新源刷新失败，只要它仍是本渠道最新版，就可以用相同的标签和指纹重跑。发布时会用固定公钥校验每份更新清单的签名，并与版本资源的目标、构建号、URL、大小和 SHA-256 比对。刷新多个更新源不是原子操作，上传后会逐项核验。安装包有问题时，用新版本和新标签发布修复。
 
@@ -52,7 +59,7 @@
 
 ## 初次配置发布凭据
 
-到仓库的 **Settings → Secrets and variables → Actions** 设置以下秘密变量。密钥和密码保存在仓库外的安全位置，后续版本继续使用同一份。
+到仓库的 **Settings → Environments → release → Environment secrets** 设置以下秘密变量，不使用仓库级 Actions secrets。密钥和密码保存在仓库外的安全位置，后续版本继续使用同一份。
 
 | 秘密变量 | 值 |
 | --- | --- |
@@ -63,6 +70,8 @@
 | `ANDROID_KEY_PASSWORD` | 密钥密码 |
 
 将 `VELA_UPDATE_PUBLIC_KEY` 设为原始 32 字节 Ed25519 公钥的 Base64。发布工作流会核对它与私钥是否对应。保护 `release` 环境，PR 工作流使用预览配置。
+
+如果之前使用仓库级 secrets，将原有值重新录入受保护的发布环境。核对固定更新公钥和 Android 发行签名与现有公开版一致后，再删除仓库级副本；迁移时不要新建密钥。`main` 要求通过三个 Actions 汇总检查及 PR，版本标签不可改写。`release` 环境只允许 `main` 和 `v*` 标签，且需维护者批准。
 
 首个版本的密钥在仓库之外的私密目录生成。
 

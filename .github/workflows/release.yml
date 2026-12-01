@@ -38,7 +38,14 @@ jobs:
         id: checkout
         with:
           ref: ${{ format('refs/tags/{0}', inputs.tag || github.ref_name) }}
+          fetch-depth: 0
           persist-credentials: false
+      - name: Require the candidate tag as the build workflow ref
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: test "$GITHUB_REF" = "refs/tags/$TAG"
+      - name: Verify candidate belongs to protected main
+        run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
       - name: Validate version and release credentials
         id: version
         env:
@@ -99,11 +106,6 @@ jobs:
       ref: ${{ needs.prepare.outputs.commit }}
       signed: true
       public_key: ${{ needs.prepare.outputs.public_key }}
-    secrets:
-      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
   assemble:
     needs: [prepare, packages]
@@ -150,11 +152,15 @@ jobs:
     environment: release
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
           persist-credentials: false
+      - name: Verify candidate belongs to protected main
+        run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
       - name: Publish approved draft and update feeds
         env:
           GH_TOKEN: ${{ github.token }}
