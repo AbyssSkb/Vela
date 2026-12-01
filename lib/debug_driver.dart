@@ -146,7 +146,10 @@ void _registerDebugDriver() {
           return (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
         }
         if (kind == 'image') {
-          return (await Pasteboard.image)?.isNotEmpty == true ? 'image' : '';
+          return (await _HomePageState.clipboard.readImage())?.isNotEmpty ==
+                  true
+              ? 'image'
+              : '';
         }
         final files = await _HomePageState.clipboard.readFiles();
         if (files.isEmpty) return '';

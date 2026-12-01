@@ -62,22 +62,23 @@ void main() {
       calls.add(call.method);
       return call.method == 'files' ? ['/clipboard-file'] : null;
     });
+    var lookups = 0;
     messenger.setMockMethodCallHandler(PlatformClipboard.channel, (call) async {
       expect(call.method, 'files');
-      return <String>[];
+      return lookups++ == 0 ? ['/clipboard-file'] : <String>[];
     });
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       expect(call.method, 'Clipboard.getData');
       return {'text': 'clipboard'};
     });
     expect((await linux.read()).files, ['/clipboard-file']);
-    expect(calls, ['files']);
+    expect(calls, isEmpty);
     expect((await android.read()).text, 'clipboard');
-    expect(calls, ['files', 'image']);
+    expect(calls, ['image']);
   });
 
   test(
-    'writes text and files through Android and images through Linux',
+    'writes text and files through Android and files and images through Linux',
     () async {
       final calls = <MethodCall>[];
       messenger.setMockMethodCallHandler(PlatformClipboard.channel, (
@@ -90,10 +91,12 @@ void main() {
       await android.writeText('clipboard');
       await android.writeFiles(['content://documents/file']);
       await linux.writeImage(image);
+      await linux.writeFiles(['/tmp/space # %.txt']);
       expect(calls.map((call) => call.method), [
         'writeText',
         'writeFiles',
         'writeImage',
+        'writeFiles',
       ]);
       expect(calls.map((call) => call.arguments), [
         {'text': 'clipboard'},
@@ -101,7 +104,29 @@ void main() {
           'paths': ['content://documents/file'],
         },
         {'bytes': image},
+        {
+          'paths': ['/tmp/space # %.txt'],
+        },
       ]);
+    },
+  );
+
+  test(
+    'Linux uses native image read only when no local files are present',
+    () async {
+      final bytes = Uint8List.fromList([1, 2, 3]);
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(PlatformClipboard.channel, (
+        call,
+      ) async {
+        calls.add(call.method);
+        return call.method == 'files' ? <String>[] : bytes;
+      });
+      final content = await linux.read();
+      expect(content.image, bytes);
+      expect(content.files, isEmpty);
+      expect(content.text, isNull);
+      expect(calls, ['files', 'image']);
     },
   );
 

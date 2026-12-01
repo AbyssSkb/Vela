@@ -499,6 +499,8 @@ void main() {
     final messenger = tester.binding.defaultBinaryMessenger;
     const pasteboard = MethodChannel('pasteboard');
     messenger.setMockMethodCallHandler(pasteboard, (_) async => null);
+    const clipboard = MethodChannel('vela/clipboard');
+    messenger.setMockMethodCallHandler(clipboard, (_) async => null);
     messenger.setMockMethodCallHandler(
       SystemChannels.platform,
       (call) async => call.method == 'Clipboard.getData'
@@ -507,6 +509,7 @@ void main() {
     );
     addTearDown(() {
       messenger.setMockMethodCallHandler(pasteboard, null);
+      messenger.setMockMethodCallHandler(clipboard, null);
       messenger.setMockMethodCallHandler(SystemChannels.platform, null);
     });
     await withHomeTestEnvironment(

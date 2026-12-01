@@ -5,9 +5,11 @@
 #include <glib/gstdio.h>
 
 #include <cerrno>
+#include <cstdint>
 #include <cstring>
 #include <string>
 
+#include "clipboard_files.h"
 #include "desktop_entry.h"
 #include "updater.h"
 #include "../../shared/desktop/tray_activity.h"
@@ -465,7 +467,85 @@ class DesktopIntegration {
   }
 
   static void HandleClipboard(FlMethodChannel*, FlMethodCall* call, gpointer) {
-    if (strcmp(fl_method_call_get_name(call), "writeImage") != 0) {
+    const auto* method = fl_method_call_get_name(call);
+    auto* clipboard = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+    if (strcmp(method, "files") == 0) {
+      g_auto(GStrv) uris = gtk_clipboard_wait_for_uris(clipboard);
+      g_autoptr(FlValue) paths = fl_value_new_list();
+      for (gchar** uri = uris; uri != nullptr && *uri != nullptr; ++uri) {
+        g_autofree gchar* path = VelaClipboardLocalPath(*uri);
+        if (path != nullptr && g_utf8_validate(path, -1, nullptr)) {
+          fl_value_append_take(paths, fl_value_new_string(path));
+        }
+      }
+      fl_method_call_respond_success(call, paths, nullptr);
+      return;
+    }
+    if (strcmp(method, "image") == 0) {
+      g_autoptr(GdkPixbuf) image = gtk_clipboard_wait_for_image(clipboard);
+      if (image == nullptr) {
+        fl_method_call_respond_success(call, nullptr, nullptr);
+        return;
+      }
+      g_autofree gchar* buffer = nullptr;
+      gsize length = 0;
+      g_autoptr(GError) error = nullptr;
+      if (!gdk_pixbuf_save_to_buffer(image, &buffer, &length, "png", &error,
+                                    nullptr)) {
+        fl_method_call_respond_error(call, "clipboard", "Cannot encode image",
+                                     nullptr, nullptr);
+        return;
+      }
+      g_autoptr(FlValue) value = fl_value_new_uint8_list(
+          reinterpret_cast<const uint8_t*>(buffer), length);
+      fl_method_call_respond_success(call, value, nullptr);
+      return;
+    }
+    if (strcmp(method, "writeFiles") == 0) {
+      auto* arguments = fl_method_call_get_args(call);
+      auto* paths = arguments != nullptr &&
+                            fl_value_get_type(arguments) == FL_VALUE_TYPE_MAP
+                        ? fl_value_lookup_string(arguments, "paths")
+                        : nullptr;
+      if (paths == nullptr || fl_value_get_type(paths) != FL_VALUE_TYPE_LIST ||
+          fl_value_get_length(paths) == 0) {
+        fl_method_call_respond_error(call, "clipboard", "Expected file paths",
+                                     nullptr, nullptr);
+        return;
+      }
+      g_auto(GStrv) uris = g_new0(gchar*, fl_value_get_length(paths) + 1);
+      for (size_t i = 0; i < fl_value_get_length(paths); ++i) {
+        auto* path = fl_value_get_list_value(paths, i);
+        if (fl_value_get_type(path) == FL_VALUE_TYPE_STRING) {
+          uris[i] = VelaClipboardFileUri(fl_value_get_string(path));
+        }
+        if (uris[i] == nullptr) {
+          fl_method_call_respond_error(call, "clipboard", "Invalid file path",
+                                       nullptr, nullptr);
+          return;
+        }
+      }
+      GtkTargetEntry targets[] = {{const_cast<gchar*>("text/uri-list"), 0, 0}};
+      auto* owned = g_steal_pointer(&uris);
+      if (!gtk_clipboard_set_with_data(
+              clipboard, targets, G_N_ELEMENTS(targets),
+              [](GtkClipboard*, GtkSelectionData* selection, guint, gpointer data) {
+                gtk_selection_data_set_uris(selection, static_cast<gchar**>(data));
+              },
+              [](GtkClipboard*, gpointer data) {
+                g_strfreev(static_cast<gchar**>(data));
+              }, owned)) {
+        g_strfreev(owned);
+        fl_method_call_respond_error(call, "clipboard", "Could not own clipboard",
+                                     nullptr, nullptr);
+        return;
+      }
+      gtk_clipboard_set_can_store(clipboard, nullptr, 0);
+      gtk_clipboard_store(clipboard);
+      fl_method_call_respond_success(call, nullptr, nullptr);
+      return;
+    }
+    if (strcmp(method, "writeImage") != 0) {
       fl_method_call_respond_not_implemented(call, nullptr);
       return;
     }
@@ -496,7 +576,6 @@ class DesktopIntegration {
           nullptr, nullptr);
       return;
     }
-    auto* clipboard = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
     gtk_clipboard_set_image(clipboard, image);
     gtk_clipboard_set_can_store(clipboard, nullptr, 0);
     gtk_clipboard_store(clipboard);
