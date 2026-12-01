@@ -25,6 +25,9 @@ pub(super) async fn send_file_contents_and_checksum(
         hash.update(&buf[..n]);
         remaining -= n as u64;
     }
+    if file.metadata().await?.len() != size {
+        bail!("file changed while sending")
+    }
     send.write_all(&hash.finalize()).await?;
     Ok(())
 }

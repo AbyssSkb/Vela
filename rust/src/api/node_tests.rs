@@ -993,7 +993,7 @@ fn validates_relay_origins() {
 }
 
 #[tokio::test]
-async fn truncated_source_fails_and_removes_received_files() {
+async fn source_size_changes_fail_without_rejecting_empty_files() {
     use super::*;
     let a = start_node(generate_secret()).await.unwrap();
     let b = start_node(generate_secret()).await.unwrap();
@@ -1004,10 +1004,20 @@ async fn truncated_source_fails_and_removes_received_files() {
     std::fs::create_dir_all(base.join("in")).unwrap();
     let first = base.join("in/first.txt");
     let second = base.join("in/second.txt");
-    for batch in [false, true] {
-        std::fs::write(&first, b"first").unwrap();
-        std::fs::write(&second, b"second").unwrap();
-        let output = base.join(format!("out-{batch}"));
+    let cases: [(&[u8], &[u8]); 4] = [
+        (b"before", b""),
+        (b"before", b"before after"),
+        (b"", b"added"),
+        (b"", b""),
+    ];
+    for (case, (batch, (initial, changed))) in [false, true]
+        .into_iter()
+        .flat_map(|batch| cases.map(|case| (batch, case)))
+        .enumerate()
+    {
+        std::fs::write(&first, if batch { b"first" } else { initial }).unwrap();
+        std::fs::write(&second, initial).unwrap();
+        let output = base.join(format!("out-{case}"));
         std::fs::create_dir_all(&output).unwrap();
         let send = async {
             if batch {
@@ -1033,7 +1043,7 @@ async fn truncated_source_fails_and_removes_received_files() {
             result = &mut send => panic!("sender finished before acceptance: {result:?}"),
             offer = b.next_request() => offer.unwrap(),
         };
-        std::fs::write(if batch { &second } else { &first }, b"").unwrap();
+        std::fs::write(if batch { &second } else { &first }, changed).unwrap();
         let receive = async {
             if batch {
                 offer
@@ -1058,9 +1068,20 @@ async fn truncated_source_fails_and_removes_received_files() {
         })
         .await
         .unwrap();
-        assert_eq!(sent.unwrap_err().to_string(), "file changed while sending");
-        assert!(received.is_err());
-        assert!(std::fs::read_dir(&output).unwrap().next().is_none());
+        if initial == changed {
+            sent.unwrap();
+            received.unwrap();
+            if batch {
+                assert_eq!(std::fs::read(output.join("first.txt")).unwrap(), b"first");
+                assert!(std::fs::read(output.join("second.txt")).unwrap().is_empty());
+            } else {
+                assert!(std::fs::read(output.join("first.txt")).unwrap().is_empty());
+            }
+        } else {
+            assert_eq!(sent.unwrap_err().to_string(), "file changed while sending");
+            assert!(received.is_err());
+            assert!(std::fs::read_dir(&output).unwrap().next().is_none());
+        }
     }
     a.close().await;
     b.close().await;
