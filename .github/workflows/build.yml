@@ -2,8 +2,14 @@ name: Installation packages
 
 on:
   pull_request:
-    paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
+    inputs:
+      target:
+        description: Platform and architecture to package
+        type: choice
+        required: true
+        default: android-arm64
+        options: [android-arm64, android-x64, macos-arm64, macos-x64, windows-x64, linux-x64, all]
   workflow_call:
     inputs:
       ref:
@@ -29,43 +35,45 @@ permissions:
   contents: read
 
 concurrency:
-  group: packages-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
-  cancel-in-progress: ${{ !inputs.signed }}
+  group: packages-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && !inputs.signed }}
 
 jobs:
+  plan:
+    name: Select affected targets
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+      has_targets: ${{ steps.select.outputs.has_targets }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Select native validation or packages
+        id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BUILD_REF: ${{ inputs.ref }}
+          TARGET: ${{ inputs.target || 'all' }}
+        run: |
+          if [[ "$EVENT_NAME" == pull_request && -z "$BUILD_REF" ]]; then
+            python3 tool/release/build_matrix.py --changed-from HEAD^1 --github-output "$GITHUB_OUTPUT"
+          else
+            python3 tool/release/build_matrix.py --target "$TARGET" --github-output "$GITHUB_OUTPUT"
+          fi
+
   build:
-    name: ${{ matrix.target }}
+    name: ${{ matrix.package && 'Package' || 'Validate' }} (${{ matrix.target }})
+    needs: plan
+    if: needs.plan.outputs.has_targets == 'true'
     runs-on: ${{ matrix.runner }}
     environment: ${{ inputs.signed && 'release' || 'build' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - target: macos-arm64
-            platform: macos
-            arch: arm64
-            runner: macos-15
-          - target: macos-x64
-            platform: macos
-            arch: x64
-            runner: macos-15-intel
-          - target: windows-x64
-            platform: windows
-            arch: x64
-            runner: windows-2022
-          - target: linux-x64
-            platform: linux
-            arch: x64
-            runner: ubuntu-22.04
-          - target: android-arm64
-            platform: android
-            arch: arm64
-            runner: ubuntu-24.04
-          - target: android-x64
-            platform: android
-            arch: x64
-            runner: ubuntu-24.04
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     defaults:
       run:
         shell: bash
@@ -79,7 +87,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
@@ -134,7 +142,7 @@ jobs:
           python tool/release/android_signing.py
           keytool -list -keystore android/release.keystore -storetype PKCS12 \
             -alias "$ANDROID_KEY_ALIAS" -storepass:env ANDROID_KEYSTORE_PASSWORD > /dev/null
-      - name: Build and package
+      - name: Build and validate
         env:
           VERSION: ${{ steps.version.outputs.version }}
           BUILD_NUMBER: ${{ steps.version.outputs.build }}
@@ -143,12 +151,14 @@ jobs:
           ARCH: ${{ matrix.arch }}
           VELA_UPDATE_REPOSITORY: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
+          VELA_PACKAGE: ${{ matrix.package }}
         run: bash tool/release/build.sh
       - name: Mark preview artifacts
-        if: ${{ !inputs.signed }}
+        if: ${{ matrix.package && !inputs.signed }}
         run: |
           printf '%s\n' 'Development preview: automatic updates are disabled. Android uses a debug key; do not use this package as a public release.' > dist/PREVIEW.txt
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: matrix.package
         with:
           name: ${{ inputs.signed && 'release' || 'preview' }}-${{ matrix.target }}
           path: dist/*

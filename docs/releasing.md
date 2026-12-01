@@ -38,12 +38,12 @@ If the version is public and refreshing the feeds failed, rerun with the same ta
 | Workflow | When to use it |
 | --- | --- |
 | [CI](../.github/workflows/ci.yml) | Checks and tests on PRs and main pushes. Also available manually. |
-| [Installation packages](../.github/workflows/build.yml) | Builds preview installers for qualifying PRs or manual runs. The release workflow uses it to build signed packages. |
+| [Installation packages](../.github/workflows/build.yml) | PRs validate the affected native platforms; packaging changes build the affected preview installers. Run manually and select one target or `all` to get preview installers. The release workflow always builds the complete signed matrix. |
 | [Release](../.github/workflows/release.yml) | A version tag or manual run prepares the draft. A separate manual run publishes it after approval. |
-| [Packaged desktop startup smoke](../.github/workflows/package-smoke.yml) | Supply the package run ID to test Windows installation and startup and Linux AppImage startup on hosted runners. |
+| [Packaged desktop startup smoke](../.github/workflows/package-smoke.yml) | Supply the package run ID and select Windows, Linux, or both to test the corresponding installation and startup on hosted runners. |
 | [External relay tests](../.github/workflows/relay-tests.yml) | Choose `public` or `private` to test relay behavior separately from PR CI. |
 
-The preview matrix covers Android ARM64 and x86_64, macOS Apple silicon and Intel, Windows x64, and Linux x64. Preview artifacts expire after seven days. Android previews use a debug key. App updates require release configuration and are disabled in preview packages.
+Ordinary Dart and Rust changes use CI tests without producing installers. Native PR validation uses one representative architecture per affected platform; shared dependencies, FFI, and build configuration can require validation on all four platforms. Version-only changes do not trigger native builds. New commits cancel superseded PR builds, but manual and signed release builds are independent. Preview packages are available for Android ARM64 and x86_64, macOS Apple silicon and Intel, Windows x64, and Linux x64. Preview artifacts expire after seven days. Android previews use a debug key. App updates require release configuration and are disabled in preview packages.
 
 ## Configure release credentials once
 
