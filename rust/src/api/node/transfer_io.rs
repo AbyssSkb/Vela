@@ -1,11 +1,13 @@
 use super::transfer::report_receipt_progress;
 use super::transfer::TRANSFER_STALL_TIMEOUT;
 use crate::failure_code::FailureCode;
-use anyhow::Context;
-use anyhow::{anyhow, bail, Result};
+use anyhow::{bail, Result};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex,
+};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 pub(super) async fn send_file_contents_and_checksum(
@@ -13,27 +15,44 @@ pub(super) async fn send_file_contents_and_checksum(
     file: &mut tokio::fs::File,
     size: u64,
     buf: &mut [u8],
+    receipt_possible: Option<&AtomicBool>,
 ) -> Result<()> {
     let mut remaining = size;
     let mut hash = Sha256::new();
     while remaining > 0 {
         let cap = remaining.min(buf.len() as u64) as usize;
-        let n = file.read(&mut buf[..cap]).await?;
+        let n = file
+            .read(&mut buf[..cap])
+            .await
+            .map_err(|error| FailureCode::SourceChanged.io(error, "cannot read source"))?;
         if n == 0 {
-            bail!("file changed while sending")
+            return Err(FailureCode::SourceChanged.error("file changed while sending"));
         }
         tokio::time::timeout(TRANSFER_STALL_TIMEOUT, send.write_all(&buf[..n]))
             .await
-            .context("file send stalled")??;
+            .map_err(|_| FailureCode::Timeout.error("file send stalled"))?
+            .map_err(|error| FailureCode::Network.error(error))?;
         hash.update(&buf[..n]);
         remaining -= n as u64;
     }
-    if file.metadata().await?.len() != size {
-        bail!("file changed while sending")
+    if file
+        .metadata()
+        .await
+        .map_err(|error| FailureCode::SourceChanged.io(error, "cannot read source metadata"))?
+        .len()
+        != size
+    {
+        return Err(FailureCode::SourceChanged.error("file changed while sending"));
+    }
+    // The receiver may commit as soon as it obtains the last checksum, even
+    // if the write or connection closes before the sender learns the result.
+    if let Some(receipt_possible) = receipt_possible {
+        receipt_possible.store(true, Ordering::Release);
     }
     tokio::time::timeout(TRANSFER_STALL_TIMEOUT, send.write_all(&hash.finalize()))
         .await
-        .context("checksum send stalled")??;
+        .map_err(|_| FailureCode::Timeout.error("checksum send stalled"))?
+        .map_err(|error| FailureCode::Network.error(error))?;
     Ok(())
 }
 
@@ -52,9 +71,12 @@ pub(super) async fn receive_file_contents_and_checksum(
         let cap = remaining.min(buf.len() as u64) as usize;
         let n = tokio::time::timeout(TRANSFER_STALL_TIMEOUT, recv.read(&mut buf[..cap]))
             .await
-            .context("file receive stalled")??
-            .ok_or_else(|| anyhow!("transfer interrupted"))?;
-        file.write_all(&buf[..n]).await?;
+            .map_err(|_| FailureCode::Timeout.error("file receive stalled"))?
+            .map_err(|error| FailureCode::Network.error(error))?
+            .ok_or_else(|| FailureCode::Network.error("transfer interrupted"))?;
+        file.write_all(&buf[..n])
+            .await
+            .map_err(|error| FailureCode::SaveFailed.io(error, "cannot write destination"))?;
         hash.update(&buf[..n]);
         remaining -= n as u64;
         let done = {
@@ -67,11 +89,14 @@ pub(super) async fn receive_file_contents_and_checksum(
     let mut expected = [0u8; 32];
     tokio::time::timeout(TRANSFER_STALL_TIMEOUT, recv.read_exact(&mut expected))
         .await
-        .context("checksum receive stalled")??;
+        .map_err(|_| FailureCode::Timeout.error("checksum receive stalled"))?
+        .map_err(|error| FailureCode::Network.error(error))?;
     if hash.finalize().as_slice() != expected {
         bail!("file checksum mismatch")
     }
-    file.flush().await?;
+    file.flush()
+        .await
+        .map_err(|error| FailureCode::SaveFailed.io(error, "cannot flush destination"))?;
     Ok(expected)
 }
 
@@ -104,8 +129,7 @@ pub(super) async fn create_unique_destination(
             Ok(file) => return Ok((path, file)),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(error) => {
-                return Err(error)
-                    .with_context(|| FailureCode::SaveFailed.error("cannot create destination"));
+                return Err(FailureCode::SaveFailed.io(error, "cannot create destination"));
             }
         }
     }

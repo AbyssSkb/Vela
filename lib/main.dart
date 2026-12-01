@@ -415,6 +415,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     String peer,
     Object? revision,
     String message,
+    bool uncertain,
     PreparedTransfer content,
     SendRetry retry,
   })?
@@ -1914,9 +1915,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (!identical(node, source) || disposed || !mounted) return;
       debugPrint('Receive failed: $error');
       final cancelled =
-          cancelling ||
-          classifyTransferFailure(error) == TransferFailure.cancelled ||
-          (error is PlatformException && error.code == 'cancelled');
+          cancelling || _transferFailure(error) == TransferFailure.cancelled;
       final message = cancelled
           ? t.transferCancelled
           : transferErrorMessage(error, t);
@@ -2131,8 +2130,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     } catch (e) {
       debugPrint('Pairing failed: $e');
       if (mounted) {
-        final declined =
-            classifyTransferFailure(e) == TransferFailure.pairingDeclined;
+        final declined = _transferFailure(e) == TransferFailure.pairingDeclined;
         _message(
           declined ? t.pairDeclined : t.pairFailed,
           kind: NoticeKind.error,
@@ -3799,6 +3797,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ),
           )
         : replacement ?? failed.peer;
+    if (target == failed.peer && failed.uncertain && mounted) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(t.transferResultUnknown),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(t.cancel),
+            ),
+            FilledButton(
+              key: const ValueKey('confirm-unknown-retry'),
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(t.retry),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
     if (target == null ||
         !mounted ||
         !_canResumeSend ||
@@ -3830,6 +3848,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     TransferJob? sendingJob;
     var sendCompleted = false;
     var declined = false;
+    var resultUnknown = false;
     String? resultMessage;
     var resultKind = NoticeKind.success;
     SendRetry? retry;
@@ -3894,8 +3913,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       debugPrint('Send failed: $e');
       if (mounted) {
         setState(() => activity = null);
-        final failure = classifyTransferFailure(e);
-        final cancelled = cancelling || failure == TransferFailure.cancelled;
+        final failure = _transferFailure(e);
+        resultUnknown = failure == TransferFailure.resultUnknown;
+        final cancelled =
+            !resultUnknown &&
+            (cancelling || failure == TransferFailure.cancelled);
         declined =
             !cancelled &&
             transferStarted &&
@@ -3921,6 +3943,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             if (identical(pendingShare, share)) pendingShare = null;
           });
         } else if (!cancelled &&
+            failure != TransferFailure.sourceChanged &&
             transferStarted &&
             !sendCompleted &&
             _failedSend == null &&
@@ -3952,6 +3975,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 peer: id,
                 revision: revision,
                 message: resultMessage!,
+                uncertain: resultUnknown,
                 content: content,
                 retry: retryOffer,
               );
@@ -5080,10 +5104,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           Semantics(
             liveRegion: true,
             child: Text(
-              allowed
+              failed.uncertain
+                  ? failed.message
+                  : allowed
                   ? '${t.sendFailedTo(_sendDeviceName(failed.peer))} ${failed.message}'
                   : t.originalSendDeviceUnavailable,
-              maxLines: 2,
+              maxLines: failed.uncertain ? null : 2,
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -5280,13 +5306,28 @@ class _TextComposeDialogState extends State<_TextComposeDialog> {
   }
 }
 
+TransferFailure _transferFailure(Object error) => classifyTransferFailure(
+  error,
+  platformCode: error is PlatformException ? error.code : null,
+);
+
 String transferErrorMessage(Object error, [AppLocalizations? translations]) {
   final t = translations ?? lookupAppLocalizations(const Locale('zh'));
-  if (error is StateError) return error.message.toString();
-  return switch (classifyTransferFailure(error)) {
+  final failure = _transferFailure(error);
+  if (failure == TransferFailure.unknown && error is StateError) {
+    return error.message.toString();
+  }
+  return switch (failure) {
     TransferFailure.cancelled => t.transferCancelled,
     TransferFailure.declined => t.transferDeclined,
     TransferFailure.saveFailed => t.saveFailed,
+    TransferFailure.permissionDenied => t.transferPermissionDenied,
+    TransferFailure.storageFull => t.transferStorageFull,
+    TransferFailure.sourceChanged => t.transferSourceChanged,
+    TransferFailure.network => t.transferNetworkFailed,
+    TransferFailure.timeout => t.transferTimedOut,
+    TransferFailure.nodeClosed => t.transferNodeClosed,
+    TransferFailure.resultUnknown => t.transferResultUnknown,
     _ => t.transferInterrupted,
   };
 }
@@ -5298,8 +5339,10 @@ String sendErrorMessage(
   required bool shared,
   required AppLocalizations translations,
 }) {
+  if (transferStarted || _transferFailure(error) != TransferFailure.unknown) {
+    return transferErrorMessage(error, translations);
+  }
   if (error is StateError) return error.message.toString();
-  if (transferStarted) return transferErrorMessage(error, translations);
   if (clipboard) return translations.readClipboardFailed;
   if (shared) return translations.readSharedFailed;
   return translations.sendFailed;

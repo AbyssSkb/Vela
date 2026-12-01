@@ -1,7 +1,7 @@
 use super::request_io::check_response_end;
 use super::{TransferJob, TransferProgress, TransferState, VelaNode};
 use crate::failure_code::FailureCode;
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
 use flutter_rust_bridge::frb;
 use std::future::Future;
 use std::sync::{
@@ -104,13 +104,15 @@ pub(super) async fn read_receipt_progress_with_timeout(
     loop {
         match tokio::time::timeout_at(deadline, recv.read_u8())
             .await
-            .context("receipt progress timed out")??
+            .map_err(|_| FailureCode::Timeout.error("receipt progress timed out"))?
+            .map_err(|error| FailureCode::Network.error(error))?
         {
             1 => return check_response_end(recv).await,
             2 => {
                 let done = tokio::time::timeout_at(deadline, recv.read_u64())
                     .await
-                    .context("receipt progress frame timed out")??;
+                    .map_err(|_| FailureCode::Timeout.error("receipt progress frame timed out"))?
+                    .map_err(|error| FailureCode::Network.error(error))?;
                 if done < previous || done > total {
                     bail!("invalid receive progress")
                 }
@@ -120,7 +122,11 @@ pub(super) async fn read_receipt_progress_with_timeout(
                 previous = done;
                 *progress.lock().unwrap() = (done.min(total.saturating_sub(1)), total);
             }
-            _ => bail!("receiver could not save file"),
+            0 => {
+                check_response_end(recv).await?;
+                return Err(FailureCode::SaveFailed.error("receiver could not save file"));
+            }
+            _ => bail!("invalid receive response"),
         }
     }
 }
@@ -138,7 +144,8 @@ pub(super) async fn report_receipt_progress(
             send.write_u64(done).await
         })
         .await
-        .context("receipt progress send timed out")??;
+        .map_err(|_| FailureCode::Timeout.error("receipt progress send timed out"))?
+        .map_err(|error| FailureCode::Network.error(error))?;
         *last = (done, tokio::time::Instant::now());
     }
     Ok(())
@@ -163,11 +170,18 @@ pub(super) fn set_transfer_connection(
 impl VelaNode {
     #[frb(sync)]
     pub fn new_transfer_job(&self) -> Result<TransferJob> {
-        let permit = self
-            .transfer_slots
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| anyhow::anyhow!("transfer already active"))?;
+        let permit =
+            self.transfer_slots
+                .clone()
+                .try_acquire_owned()
+                .map_err(|error| match error {
+                    tokio::sync::TryAcquireError::Closed => {
+                        FailureCode::NodeClosed.error("endpoint closed")
+                    }
+                    tokio::sync::TryAcquireError::NoPermits => {
+                        anyhow::anyhow!("transfer already active")
+                    }
+                })?;
         Ok(TransferJob {
             endpoint: self.endpoint.clone(),
             trust: self.trust.clone(),
@@ -180,6 +194,7 @@ impl VelaNode {
                 final_udp_bytes_sent: 0,
             }),
             started: AtomicBool::new(false),
+            receipt_possible: AtomicBool::new(false),
             permit: StdMutex::new(Some(permit)),
         })
     }
@@ -214,7 +229,18 @@ impl TransferJob {
         if *self.transfer.lock().unwrap().cancel.borrow() {
             return Err(FailureCode::Cancelled.error("transfer cancelled"));
         }
+        if self.node_is_closing() {
+            return Err(FailureCode::NodeClosed.error("endpoint closed"));
+        }
         Ok(run)
+    }
+
+    pub(super) fn node_is_closing(&self) -> bool {
+        self.permit
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|permit| permit.semaphore().is_closed())
     }
 
     #[frb(sync)]

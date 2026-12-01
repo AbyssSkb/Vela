@@ -10,6 +10,7 @@ use super::*;
 use iroh::{EndpointId, RelayUrl};
 use sha2::Digest;
 
+use crate::failure_code::FailureCode;
 use crate::protocol::{alpn, RequestHeader};
 use std::str::FromStr;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1086,7 +1087,10 @@ async fn source_size_changes_fail_without_rejecting_empty_files() {
                 assert!(std::fs::read(output.join("first.txt")).unwrap().is_empty());
             }
         } else {
-            assert_eq!(sent.unwrap_err().to_string(), "file changed while sending");
+            assert_eq!(
+                FailureCode::of(&sent.unwrap_err()),
+                Some(FailureCode::SourceChanged)
+            );
             assert!(received.is_err());
             assert!(std::fs::read_dir(&output).unwrap().next().is_none());
         }
@@ -1275,6 +1279,83 @@ async fn sends_multiple_files_with_one_offer() {
 }
 
 #[tokio::test]
+async fn sent_checksum_without_receipt_is_unknown_even_on_local_cancellation() {
+    let a = start_local_test_node(generate_secret()).await.unwrap();
+    let b = start_local_test_node(generate_secret()).await.unwrap();
+    b.replace_trusted_peers(vec![a.id()]).await.unwrap();
+    a.replace_trusted_peers(vec![b.id()]).await.unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("a.txt");
+    let second = dir.path().join("b.txt");
+    std::fs::write(&first, b"one").unwrap();
+    std::fs::write(&second, b"two").unwrap();
+    for batch in [false, true] {
+        for cancel in [false, true] {
+            let job = a.new_transfer_job().unwrap();
+            let send = async {
+                let _run = job.start()?;
+                if batch {
+                    job.send_files_cancellable_to(
+                        b.endpoint.addr(),
+                        vec![
+                            first.to_string_lossy().into_owned(),
+                            second.to_string_lossy().into_owned(),
+                        ],
+                    )
+                    .await
+                } else {
+                    job.send_file_cancellable_to(
+                        b.endpoint.addr(),
+                        first.to_string_lossy().into_owned(),
+                        "file".into(),
+                    )
+                    .await
+                }
+            };
+            let receive = async {
+                let offer = b.next_request().await.unwrap();
+                let mut response = offer.send.lock().await.take().unwrap();
+                let mut payload = offer.recv.lock().await.take().unwrap();
+                response.write_u8(1).await.unwrap();
+                let mut bytes = vec![0u8; if batch { 70 } else { 35 }];
+                payload.read_exact(&mut bytes).await.unwrap();
+                if cancel {
+                    job.cancel();
+                } else {
+                    offer._connection.close(0u32.into(), b"lost receipt");
+                }
+            };
+            let (result, _) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                tokio::join!(send, receive)
+            })
+            .await
+            .unwrap();
+            assert_eq!(
+                FailureCode::of(&result.unwrap_err()),
+                Some(FailureCode::ResultUnknown)
+            );
+        }
+    }
+    a.close().await;
+    b.close().await;
+}
+
+#[tokio::test]
+async fn closing_node_rejects_new_or_reserved_transfer_jobs() {
+    let node = start_local_test_node(generate_secret()).await.unwrap();
+    let reserved = node.new_transfer_job().unwrap();
+    node.close().await;
+    assert_eq!(
+        FailureCode::of(&reserved.start().err().unwrap()),
+        Some(FailureCode::NodeClosed)
+    );
+    assert_eq!(
+        FailureCode::of(&node.new_transfer_job().err().unwrap()),
+        Some(FailureCode::NodeClosed)
+    );
+}
+
+#[tokio::test]
 async fn receiver_can_decline_without_creating_a_file() {
     use super::*;
     let a = start_node(generate_secret()).await.unwrap();
@@ -1445,14 +1526,12 @@ async fn receipt_progress_expires_without_advancing_or_after_partial_frame() {
         .await
         .unwrap_err();
         assert_eq!(*progress.lock().unwrap(), (3, 8));
-        assert_eq!(
-            error.to_string(),
-            if partial_frame {
-                "receipt progress frame timed out"
-            } else {
-                "receipt progress timed out"
-            }
-        );
+        assert_eq!(FailureCode::of(&error), Some(FailureCode::Timeout));
+        assert!(error.to_string().contains(if partial_frame {
+            "receipt progress frame timed out"
+        } else {
+            "receipt progress timed out"
+        }));
         drop(send);
     }
     a.close().await;

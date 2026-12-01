@@ -326,6 +326,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String get saveFailed => '无法保存文件，请检查存储空间';
 
   @override
+  String get transferPermissionDenied => '没有访问权限。请检查文件或文件夹授权后重试。';
+
+  @override
+  String get transferStorageFull => '存储空间不足。请先在相关设备上释放空间。';
+
+  @override
+  String get transferSourceChanged => '源文件已变更或不可用，请重新选择。';
+
+  @override
+  String get transferNetworkFailed => '连接中断。请检查两台设备及网络后重试。';
+
+  @override
+  String get transferTimedOut => '传输超时。请确认对方设备已打开 Vela 且可以连接。';
+
+  @override
+  String get transferNodeClosed => '传输完成前 Vela 已停止。请重新打开后重试。';
+
+  @override
+  String get transferResultUnknown => '无法确认传输结果。请先检查接收设备，再决定是否重新发送。';
+
+  @override
   String get emptyClipboard => '剪贴板没有可发送的内容';
 
   @override

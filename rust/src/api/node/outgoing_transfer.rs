@@ -15,6 +15,7 @@ use anyhow::{anyhow, bail, Result};
 use iroh::EndpointId;
 use std::path::Path;
 use std::str::FromStr;
+use std::sync::atomic::Ordering;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 impl TransferJob {
@@ -39,7 +40,8 @@ impl TransferJob {
             self.endpoint.connect(target, alpn::TRANSFER),
         )
         .await
-        .context("transfer connection timed out")??;
+        .map_err(|_| FailureCode::Timeout.error("transfer connection timed out"))?
+        .map_err(|error| FailureCode::Network.error(error))?;
         {
             let state = self.trust.read().await;
             if !state.is_current(&peer_id, &session) || !session.register(&connection) {
@@ -64,11 +66,35 @@ impl TransferJob {
         kind: String,
     ) -> Result<()> {
         let cancel = self.transfer.lock().unwrap().cancel.subscribe();
-        tokio::select! {
+        let result = tokio::select! {
             biased;
-            _ = wait_for_cancellation(cancel) => Err(FailureCode::Cancelled.error("transfer cancelled")),
             result = self.send_file_to(target, path, kind) => result,
+            _ = wait_for_cancellation(cancel) => Err(FailureCode::Cancelled.error("transfer cancelled")),
+        };
+        self.classify_outgoing_result(result)
+    }
+
+    fn classify_outgoing_result(&self, result: Result<()>) -> Result<()> {
+        let Err(error) = result else { return Ok(()) };
+        let code = FailureCode::of(&error);
+        if matches!(code, Some(FailureCode::SaveFailed | FailureCode::Declined)) {
+            return Err(error);
         }
+        if self.receipt_possible.load(Ordering::Acquire) {
+            return Err(FailureCode::ResultUnknown.error("receiver may have saved the transfer"));
+        }
+        if *self.transfer.lock().unwrap().cancel.borrow() {
+            return Err(FailureCode::Cancelled.error("transfer cancelled"));
+        }
+        if self.node_is_closing()
+            && matches!(
+                code,
+                None | Some(FailureCode::Network | FailureCode::Timeout)
+            )
+        {
+            return Err(FailureCode::NodeClosed.error("endpoint closed"));
+        }
+        Err(error)
     }
 
     pub(super) async fn send_file_to(
@@ -89,8 +115,14 @@ impl TransferJob {
         if !valid_file_name(&name) {
             bail!("invalid filename")
         }
-        let mut file = tokio::fs::File::open(path).await?;
-        let size = file.metadata().await?.len();
+        let mut file = tokio::fs::File::open(path)
+            .await
+            .map_err(|error| FailureCode::SourceChanged.io(error, "cannot open source"))?;
+        let size = file
+            .metadata()
+            .await
+            .map_err(|error| FailureCode::SourceChanged.io(error, "cannot read source metadata"))?
+            .len();
         if kind == ContentKind::TypedText && size > 1024 * 1024 {
             bail!("text is too large")
         }
@@ -99,7 +131,8 @@ impl TransferJob {
         set_transfer_connection(&self.transfer, &conn, true)?;
         let (mut send, mut recv) = tokio::time::timeout(TRANSFER_STALL_TIMEOUT, conn.open_bi())
             .await
-            .context("transfer stream timed out")??;
+            .map_err(|_| FailureCode::Timeout.error("transfer stream timed out"))?
+            .map_err(|error| FailureCode::Network.error(error))?;
         let header = serde_json::to_vec(&RequestHeader {
             name,
             size,
@@ -114,10 +147,12 @@ impl TransferJob {
             send.write_all(&header).await.map_err(anyhow::Error::from)
         })
         .await
-        .context("transfer offer send timed out")??;
+        .map_err(|_| FailureCode::Timeout.error("transfer offer send timed out"))?
+        .map_err(|error| FailureCode::Network.error(error))?;
         if tokio::time::timeout(TRANSFER_OFFER_TIMEOUT, recv.read_u8())
             .await
-            .context("transfer offer timed out")??
+            .map_err(|_| FailureCode::Timeout.error("transfer offer timed out"))?
+            .map_err(|error| FailureCode::Network.error(error))?
             != 1
         {
             check_response_end(&mut recv).await?;
@@ -125,8 +160,16 @@ impl TransferJob {
         }
         let write = async {
             let mut buf = vec![0u8; 64 * 1024];
-            send_file_contents_and_checksum(&mut send, &mut file, size, &mut buf).await?;
-            send.finish()?;
+            send_file_contents_and_checksum(
+                &mut send,
+                &mut file,
+                size,
+                &mut buf,
+                Some(&self.receipt_possible),
+            )
+            .await?;
+            send.finish()
+                .map_err(|error| FailureCode::Network.error(error))?;
             Ok::<(), anyhow::Error>(())
         };
         with_path_monitor(
@@ -156,11 +199,12 @@ impl TransferJob {
         paths: Vec<String>,
     ) -> Result<()> {
         let cancel = self.transfer.lock().unwrap().cancel.subscribe();
-        tokio::select! {
+        let result = tokio::select! {
             biased;
-            _ = wait_for_cancellation(cancel) => Err(FailureCode::Cancelled.error("transfer cancelled")),
             result = self.send_files_to(target, paths) => result,
-        }
+            _ = wait_for_cancellation(cancel) => Err(FailureCode::Cancelled.error("transfer cancelled")),
+        };
+        self.classify_outgoing_result(result)
     }
 
     pub(super) async fn send_files_to(
@@ -183,7 +227,12 @@ impl TransferJob {
             if !valid_file_name(&name) {
                 bail!("invalid filename")
             }
-            let size = tokio::fs::metadata(path).await?.len();
+            let size = tokio::fs::metadata(path)
+                .await
+                .map_err(|error| {
+                    FailureCode::SourceChanged.io(error, "cannot read source metadata")
+                })?
+                .len();
             total = total
                 .checked_add(size)
                 .ok_or_else(|| anyhow!("file size overflow"))?;
@@ -194,7 +243,8 @@ impl TransferJob {
         set_transfer_connection(&self.transfer, &conn, true)?;
         let (mut send, mut recv) = tokio::time::timeout(TRANSFER_STALL_TIMEOUT, conn.open_bi())
             .await
-            .context("transfer stream timed out")??;
+            .map_err(|_| FailureCode::Timeout.error("transfer stream timed out"))?
+            .map_err(|error| FailureCode::Network.error(error))?;
         let header = serde_json::to_vec(&RequestHeader {
             name: String::new(),
             size: total,
@@ -209,10 +259,12 @@ impl TransferJob {
             send.write_all(&header).await.map_err(anyhow::Error::from)
         })
         .await
-        .context("transfer offer send timed out")??;
+        .map_err(|_| FailureCode::Timeout.error("transfer offer send timed out"))?
+        .map_err(|error| FailureCode::Network.error(error))?;
         if tokio::time::timeout(TRANSFER_OFFER_TIMEOUT, recv.read_u8())
             .await
-            .context("transfer offer timed out")??
+            .map_err(|_| FailureCode::Timeout.error("transfer offer timed out"))?
+            .map_err(|error| FailureCode::Network.error(error))?
             != 1
         {
             check_response_end(&mut recv).await?;
@@ -220,12 +272,22 @@ impl TransferJob {
         }
         let write = async {
             let mut buf = vec![0u8; 64 * 1024];
-            for (path, metadata) in paths.iter().zip(files) {
-                let mut file = tokio::fs::File::open(path).await?;
-                send_file_contents_and_checksum(&mut send, &mut file, metadata.size, &mut buf)
-                    .await?;
+            let count = files.len();
+            for (index, (path, metadata)) in paths.iter().zip(files).enumerate() {
+                let mut file = tokio::fs::File::open(path)
+                    .await
+                    .map_err(|error| FailureCode::SourceChanged.io(error, "cannot open source"))?;
+                send_file_contents_and_checksum(
+                    &mut send,
+                    &mut file,
+                    metadata.size,
+                    &mut buf,
+                    (index + 1 == count).then_some(&self.receipt_possible),
+                )
+                .await?;
             }
-            send.finish()?;
+            send.finish()
+                .map_err(|error| FailureCode::Network.error(error))?;
             Ok::<(), anyhow::Error>(())
         };
         with_path_monitor(

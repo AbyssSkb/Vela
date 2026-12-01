@@ -138,5 +138,33 @@ void main() {
     );
     expect(transferErrorMessage(StateError('剪贴板为空')), '剪贴板为空');
     expect(transferErrorMessage(Exception('/private/path')), '传输中断，请重试');
+    final zh = lookupAppLocalizations(const Locale('zh'));
+    final en = lookupAppLocalizations(const Locale('en'));
+    for (final (code, zhMessage, enMessage) in [
+      (
+        'permission_denied',
+        zh.transferPermissionDenied,
+        en.transferPermissionDenied,
+      ),
+      ('storage_full', zh.transferStorageFull, en.transferStorageFull),
+      ('source_changed', zh.transferSourceChanged, en.transferSourceChanged),
+      ('network', zh.transferNetworkFailed, en.transferNetworkFailed),
+      ('timeout', zh.transferTimedOut, en.transferTimedOut),
+      ('node_closed', zh.transferNodeClosed, en.transferNodeClosed),
+      ('result_unknown', zh.transferResultUnknown, en.transferResultUnknown),
+    ]) {
+      final error = Exception('[vela:$code] /private/path');
+      expect(transferErrorMessage(error, zh), zhMessage);
+      expect(transferErrorMessage(error, en), enMessage);
+      expect(transferErrorMessage(error, en), isNot(contains('/private/path')));
+    }
+    expect(
+      transferErrorMessage(PlatformException(code: 'permission'), en),
+      en.transferPermissionDenied,
+    );
+    expect(
+      transferErrorMessage(PlatformException(code: 'no_space'), en),
+      en.transferStorageFull,
+    );
   });
 }

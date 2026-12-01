@@ -79,6 +79,7 @@ pub struct TransferJob {
     progress: StdMutex<(u64, u64)>,
     transfer: StdMutex<TransferState>,
     started: AtomicBool,
+    receipt_possible: AtomicBool,
     permit: StdMutex<Option<OwnedSemaphorePermit>>,
 }
 
@@ -270,10 +271,11 @@ impl VelaNode {
             .await
             .recv()
             .await
-            .ok_or_else(|| anyhow!("endpoint closed"))
+            .ok_or_else(|| crate::failure_code::FailureCode::NodeClosed.error("endpoint closed"))
     }
 
     pub async fn close(&self) {
+        self.transfer_slots.close();
         self.presence.shutdown().await;
         self.endpoint.close().await;
     }
