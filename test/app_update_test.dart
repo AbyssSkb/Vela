@@ -249,8 +249,55 @@ void main() {
         expect(controller.state, AppUpdateState.error);
         expect(controller.errorCode, 'verification_failed');
         expect(calls.where((c) => c.method == 'installDownloaded'), isEmpty);
+        expect(controller.canCheck, isTrue);
+        await controller.check();
+        expect(controller.state, AppUpdateState.ready);
+        expect(requests, 4);
+        expect(await file.readAsBytes(), bytes);
       },
     );
+
+    test(
+      'removed update cache can be downloaded again without restarting',
+      () async {
+        await controller.start();
+        await controller.setBusy(false);
+        final file = (await cache.list().toList()).single as File;
+        await file.delete();
+
+        await controller.install();
+        expect(controller.state, AppUpdateState.error);
+        expect(controller.errorCode, 'update_failed');
+        expect(controller.canCheck, isTrue);
+        expect(controller.canInstall, isFalse);
+        expect(calls.where((c) => c.method == 'installDownloaded'), isEmpty);
+
+        await controller.check();
+        expect(controller.state, AppUpdateState.ready);
+        expect(requests, 4);
+        await controller.install();
+        final installed = calls.singleWhere(
+          (c) => c.method == 'installDownloaded',
+        );
+        final args = installed.arguments as Map;
+        expect(await File(args['path'] as String).readAsBytes(), bytes);
+      },
+    );
+
+    test('truncated update cache can be downloaded again', () async {
+      await controller.start();
+      await controller.setBusy(false);
+      final file = (await cache.list().toList()).single as File;
+      await file.writeAsBytes([0]);
+      await controller.install();
+      expect(controller.state, AppUpdateState.error);
+      expect(controller.errorCode, 'verification_failed');
+      expect(calls.where((c) => c.method == 'installDownloaded'), isEmpty);
+      await controller.check();
+      expect(controller.state, AppUpdateState.ready);
+      expect(requests, 4);
+      expect(await file.readAsBytes(), bytes);
+    });
 
     test(
       'abandoned staging directories are reclaimed before downloading',
