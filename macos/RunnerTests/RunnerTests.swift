@@ -264,7 +264,7 @@ class RunnerTests: XCTestCase {
     let malformedStage = stages[0]
     let goodStage = stages[1]
     let malformed = root.appendingPathComponent("\(malformedStage).json")
-    let staged = try inbox.prepare(stage: malformedStage)
+    let staged = try ShareInbox(root: root).prepare(stage: malformedStage)
     let file = staged.appendingPathComponent("content")
     try Data("saved".utf8).write(to: file)
     try Data("invalid JSON".utf8).write(to: malformed)
@@ -301,6 +301,57 @@ class RunnerTests: XCTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
     inbox.cleanup(stage: consumed)
     XCTAssertFalse(FileManager.default.fileExists(atPath: second.path))
+  }
+
+  func testClaimedShareRecoversAcrossConsumersButNotWhileLeased() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let producer = ShareInbox(root: root)
+    let stage = UUID().uuidString
+    let directory = try producer.prepare(stage: stage)
+    let file = directory.appendingPathComponent("content")
+    try Data("still pending".utf8).write(to: file)
+    try producer.publish(stage: stage, paths: [file.path], text: nil)
+    var first: ShareInbox? = ShareInbox(root: root)
+    let second = ShareInbox(root: root)
+    XCTAssertEqual(try first?.take()?["paths"] as? [String], [file.path])
+    XCTAssertNil(try first?.take())
+    XCTAssertNil(try second.take())
+    first = nil
+    XCTAssertEqual(try second.take()?["paths"] as? [String], [file.path])
+    XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "still pending")
+    second.cleanup(stage: stage)
+    XCTAssertNil(try ShareInbox(root: root).take())
+    XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+  }
+
+  func testInterruptedStagesAreReapedOnlyWhenUnleasedAndUnreferenced() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let consumer = ShareInbox(root: root)
+    let producer = ShareInbox(root: root)
+    let active = try producer.prepare(stage: UUID().uuidString)
+    let abandoned = try ShareInbox(root: root).prepare(stage: UUID().uuidString)
+    let legacy = root.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: legacy, withIntermediateDirectories: false)
+    let future = Date().addingTimeInterval(25 * 60 * 60)
+    XCTAssertNil(try consumer.take(now: future))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: active.path))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: abandoned.path))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: legacy.path))
+  }
+
+  func testMixedShareIsRejectedInsteadOfSilentlyDroppingText() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let inbox = ShareInbox(root: root)
+    let stage = UUID().uuidString
+    let directory = try inbox.prepare(stage: stage)
+    let file = directory.appendingPathComponent("content")
+    try Data("file".utf8).write(to: file)
+    XCTAssertThrowsError(try inbox.publish(stage: stage, paths: [file.path], text: "also text"))
+    XCTAssertNil(try inbox.take())
+    inbox.cleanup(stage: stage)
   }
 
   func testSelectedReceiveBookmarkFollowsMoveAndRefreshesStaleData() throws {
