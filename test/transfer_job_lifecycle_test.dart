@@ -140,7 +140,8 @@ void main() {
         final dynamic home = tester.state(find.byType(HomePage));
         await waitForHome(
           tester,
-          () => find.byKey(const ValueKey('peer-$peerId')).evaluate().isNotEmpty,
+          () =>
+              find.byKey(const ValueKey('peer-$peerId')).evaluate().isNotEmpty,
         );
         final destination = Completer<String?>();
         final restore = home.restoreReceivedFolder(

@@ -2538,10 +2538,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       try {
         final pick =
             chooseDestination ??
-            () => const MethodChannel('vela/files').invokeMethod<String>(
-              'pickFolder',
-              {'write': true},
-            );
+            () =>
+                const MethodChannel('vela/files')
+                    .invokeMethod<String>('pickFolder', {'write': true});
         tree = await pick();
       } catch (e) {
         debugPrint('Could not choose destination: $e');
