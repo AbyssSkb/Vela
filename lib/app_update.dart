@@ -432,6 +432,10 @@ class AppUpdateController extends ChangeNotifier {
       await _closeLocalFeed();
       _downloaded = null;
       _fail('verification_failed');
+    } on FileSystemException {
+      await _closeLocalFeed();
+      _downloaded = null;
+      _fail('update_failed');
     } on PlatformException catch (error) {
       await _closeLocalFeed();
       errorCode = error.code == 'cancelled' ? null : error.code;
