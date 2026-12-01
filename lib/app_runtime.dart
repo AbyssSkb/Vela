@@ -62,6 +62,9 @@ class AppRuntime {
   PairedDevices? get devices => _devices;
   VelaNode? _node;
   PairedDevices? _devices;
+  VelaNode? _retiringNode;
+  PairedDevices? _retiringDevices;
+  PeerStore? _retiringStore;
   Future<RuntimeReady?>? _starting;
   RuntimeReady? _ready;
   Future<void>? _closing;
@@ -75,6 +78,11 @@ class AppRuntime {
     if (_disposed) return Future.value();
     final closing = _closing;
     if (closing != null) return closing.then((_) => start());
+    if (_retiringNode != null ||
+        _retiringDevices != null ||
+        _retiringStore != null) {
+      return close().then((_) => start());
+    }
     if (_ready != null) return Future.value(_ready);
     if (_starting != null) return _starting!;
     startupCleanupComplete = true;
@@ -222,12 +230,14 @@ class AppRuntime {
         await openingNode?.close();
       } catch (error) {
         startupCleanupComplete = false;
+        _retiringNode = openingNode;
         debugPrint('Could not close starting node: $error');
       }
       try {
         await openingStore?.close();
       } catch (error) {
         startupCleanupComplete = false;
+        _retiringStore = openingStore;
         debugPrint('Could not close starting store: $error');
       }
     }
@@ -239,24 +249,30 @@ class AppRuntime {
   Future<void> _close() async {
     _generation++;
     final opening = _starting;
-    final oldNode = _node;
-    final oldDevices = _devices;
+    _retiringNode ??= _node;
+    _retiringDevices ??= _devices;
     _node = null;
     _devices = null;
     _ready = null;
+    if (opening != null) {
+      try {
+        await opening;
+      } catch (_) {
+        // The start caller owns its error; shutdown only waits for cleanup.
+      }
+    }
+    // Keep ownership of any resource whose close failed. Do not publish a
+    // replacement node until a later close has finished retiring it.
     try {
-      await oldDevices?.close();
+      await _retiringDevices?.close();
+      _retiringDevices = null;
     } finally {
       try {
-        await oldNode?.close();
+        await _retiringNode?.close();
+        _retiringNode = null;
       } finally {
-        if (opening != null) {
-          try {
-            await opening;
-          } catch (_) {
-            // The start caller owns its error; shutdown only waits for cleanup.
-          }
-        }
+        await _retiringStore?.close();
+        _retiringStore = null;
       }
     }
   }

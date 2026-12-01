@@ -524,25 +524,31 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         }
         if (call.method == 'shutdown' && DesktopPlatform.isDesktop) {
           shuttingDown = true;
-          startupRetry?.cancel();
-          activeTransfer?.cancel();
-          await folderJob?.cancel();
-          if (_failedSend?.retry.take() case final session?) {
-            await _releaseSendSession(session);
-          }
           try {
-            if (Platform.isMacOS) {
-              await backgroundChannel.invokeMethod<void>(
-                'setMacBackground',
-                false,
-              );
+            startupRetry?.cancel();
+            activeTransfer?.cancel();
+            await folderJob?.cancel();
+            if (_failedSend?.retry.take() case final session?) {
+              await _releaseSendSession(session);
             }
-          } catch (e) {
-            debugPrint('Could not stop background receiving: $e');
+            try {
+              if (Platform.isMacOS) {
+                await backgroundChannel.invokeMethod<void>(
+                  'setMacBackground',
+                  false,
+                );
+              }
+            } catch (e) {
+              debugPrint('Could not stop background receiving: $e');
+            }
+            presenceController.reset();
+            await runtime.close();
+            return;
+          } catch (_) {
+            shuttingDown = false;
+            if (mounted && node == null) unawaited(_startNode());
+            rethrow;
           }
-          presenceController.reset();
-          await runtime.dispose();
-          return;
         }
         if (call.method == 'networkChanged' || call.method == 'systemWake') {
           final resumed = call.method == 'systemWake';
@@ -1602,6 +1608,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             !shuttingDown &&
             !updates.installing) {
           _showStartupFailure(e);
+          presenceController.reset();
           try {
             await runtime.close();
             if (await _backgroundReceivingEnabled()) _scheduleStartupRetry();
