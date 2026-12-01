@@ -284,23 +284,20 @@ void main() {
       },
     );
 
-    test(
-      'truncated update cache can be downloaded again',
-      () async {
-        await controller.start();
-        await controller.setBusy(false);
-        final file = (await cache.list().toList()).single as File;
-        await file.writeAsBytes([0]);
-        await controller.install();
-        expect(controller.state, AppUpdateState.error);
-        expect(controller.errorCode, 'verification_failed');
-        expect(calls.where((c) => c.method == 'installDownloaded'), isEmpty);
-        await controller.check();
-        expect(controller.state, AppUpdateState.ready);
-        expect(requests, 4);
-        expect(await file.readAsBytes(), bytes);
-      },
-    );
+    test('truncated update cache can be downloaded again', () async {
+      await controller.start();
+      await controller.setBusy(false);
+      final file = (await cache.list().toList()).single as File;
+      await file.writeAsBytes([0]);
+      await controller.install();
+      expect(controller.state, AppUpdateState.error);
+      expect(controller.errorCode, 'verification_failed');
+      expect(calls.where((c) => c.method == 'installDownloaded'), isEmpty);
+      await controller.check();
+      expect(controller.state, AppUpdateState.ready);
+      expect(requests, 4);
+      expect(await file.readAsBytes(), bytes);
+    });
 
     test(
       'abandoned staging directories are reclaimed before downloading',
