@@ -191,6 +191,25 @@ void main() {
   );
 
   test(
+    'Windows opens the configured receive folder rather than its parent',
+    () async {
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(files, (call) async {
+        calls.add(call);
+        return null;
+      });
+      final folder = await Directory('${temporary.path}/Received files')
+          .create();
+      picker.path = folder.path;
+      await storage.chooseLocation();
+      await storage.openFolder();
+
+      expect(calls.single.method, 'openPath');
+      expect(calls.single.arguments, {'path': folder.path});
+    },
+  );
+
+  test(
     'desktop history reveals files through the native file manager',
     () async {
       final calls = <MethodCall>[];

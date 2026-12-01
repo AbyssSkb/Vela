@@ -273,9 +273,10 @@ class ReceivedStorage {
     if (_isDesktop && reference != null) {
       await _files.invokeMethod<void>('reveal', {'path': reference});
     } else if (_storesLocationInDart) {
-      await _files.invokeMethod<void>('reveal', {
-        'path': (await location()).directoryPath,
-      });
+      await _files.invokeMethod<void>(
+        _os == 'windows' ? 'openPath' : 'reveal',
+        {'path': (await location()).directoryPath},
+      );
     } else {
       await _storage.invokeMethod<void>(
         'openFolder',

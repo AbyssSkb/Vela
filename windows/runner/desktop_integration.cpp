@@ -465,8 +465,13 @@ void DesktopIntegration::HandleFiles(
     }
   } else if (call.method_name() == "reveal") {
     const auto path = Wide(StringArgument(call.arguments(), "path"));
-    if (path.empty() || path.find(L'\0') != std::wstring::npos) {
-      result->Error("arguments", "Expected a file path");
+    if (path.empty() || path.find(L'\0') != std::wstring::npos ||
+        !std::filesystem::path(path).is_absolute()) {
+      result->Error("arguments", "Expected an absolute path");
+      return;
+    }
+    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+      result->Error("open", "The path is unavailable");
       return;
     }
     PIDLIST_ABSOLUTE item = nullptr;
