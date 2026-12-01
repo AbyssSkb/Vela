@@ -935,6 +935,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backgroundLoginFailed => '无法更改登录启动。';
 
   @override
+  String get backgroundWindowsStartupSettings => '打开启动应用设置';
+
+  @override
+  String get backgroundWindowsStartupRegistered =>
+      '已向 Windows 注册。请在启动应用设置中确认是否允许 Vela 登录时启动。';
+
+  @override
   String get sendText => '发送文字';
 
   @override

@@ -295,9 +295,10 @@ std::string DesktopIntegration::LoginStatus() const {
   const auto result = RegGetValueW(HKEY_CURRENT_USER, kRunKey, L"Vela",
                                   RRF_RT_REG_SZ, nullptr, value.data(), &bytes);
   const auto expected = StartupCommand(ExecutablePath());
-  return result == ERROR_SUCCESS && !expected.empty() && expected == value.data()
-             ? "enabled"
-             : "notRegistered";
+  if (result != ERROR_SUCCESS || expected.empty()) return "unknown";
+  // The Run value is a registration, not evidence that Windows allows launch.
+  // Startup Apps and administrator policy can disable a registered entry.
+  return expected == value.data() ? "registered" : "notRegistered";
 }
 
 bool DesktopIntegration::SetLaunchAtLogin(bool enabled) {
@@ -332,6 +333,15 @@ void DesktopIntegration::HandleBackground(
         {EncodableValue("loginSupported"), EncodableValue(true)},
         {EncodableValue("loginStatus"), EncodableValue(LoginStatus())},
     }));
+  } else if (method == "settings" &&
+             StringArgument(call.arguments(), "section") == "login") {
+    const auto opened = reinterpret_cast<intptr_t>(ShellExecuteW(
+        window_, L"open", L"ms-settings:startupapps", nullptr, nullptr, SW_SHOWNORMAL));
+    if (opened <= 32) {
+      result->Error("settings", "Could not open Startup Apps");
+    } else {
+      result->Success();
+    }
   } else if (method == "isVisible" || method == "getWindowVisible") {
     const bool visible = IsWindowVisible(window_) && !IsIconic(window_);
     result->Success(EncodableValue(

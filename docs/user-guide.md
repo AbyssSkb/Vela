@@ -98,6 +98,7 @@ Pairings, app settings, and receive history stay on your device. Device identity
 | Pairing fails | Open Vela on both devices, use matching current versions, and confirm the request on the device displaying the code. |
 | A device is temporarily unreachable | Check that Vela is running on the other device and both devices have network access. Refresh device status. If you use custom relays, test the relay from settings. |
 | Background requests stop | Check the device's **Receiving** settings. Look at notification permissions and battery restrictions on Android, menu-bar and sleep state on macOS, or tray and sleep state on Windows/Linux. |
+| Vela does not open when signing in to Windows | **Open at login** registers Vela with Windows. Open **Startup Apps** in Vela's settings and check that Windows also allows it. |
 | A received file is missing or won't paste | Open its record in **Received**, check the save location, and try opening the saved file. Apps differ in which clipboard types they accept. |
 | A folder archive is rejected | Check the uncompressed size, entry count, nesting depth, and whether the folder contains symbolic links. |
 | The update can't install | Check app-installation permission on Android or the AppImage location on Linux. Try again from **About Vela**. |

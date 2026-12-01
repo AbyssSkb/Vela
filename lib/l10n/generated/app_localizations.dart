@@ -1844,6 +1844,18 @@ abstract class AppLocalizations {
   /// **'Could not change launch at login.'**
   String get backgroundLoginFailed;
 
+  /// No description provided for @backgroundWindowsStartupSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Startup Apps'**
+  String get backgroundWindowsStartupSettings;
+
+  /// No description provided for @backgroundWindowsStartupRegistered.
+  ///
+  /// In en, this message translates to:
+  /// **'Registered with Windows. Check Startup Apps to make sure Vela is allowed to launch.'**
+  String get backgroundWindowsStartupRegistered;
+
   /// No description provided for @sendText.
   ///
   /// In en, this message translates to:

@@ -441,12 +441,12 @@ void main() {
             'running': true,
             'trayAvailable': true,
             'loginSupported': true,
-            'loginStatus': login ? 'enabled' : 'notRegistered',
+            'loginStatus': login ? 'registered' : 'notRegistered',
           };
         }
         if (call.method == 'setLaunchAtLogin') {
           login = call.arguments as bool;
-          return login ? 'enabled' : 'notRegistered';
+          return login ? 'registered' : 'notRegistered';
         }
         return null;
       });
@@ -479,6 +479,18 @@ void main() {
       await tester.tap(loginSwitch);
       await tester.pumpAndSettle();
       expect(login, isTrue);
+      expect(tester.widget<SwitchListTile>(loginSwitch).value, isTrue);
+      expect(
+        find.text(
+          'Registered with Windows. Check Startup Apps to make sure Vela is allowed to launch.',
+        ),
+        findsOneWidget,
+      );
+      final startupApps = find.text('Open Startup Apps');
+      await tester.ensureVisible(startupApps);
+      await tester.tap(startupApps);
+      await tester.pumpAndSettle();
+      expect(calls, contains('settings'));
       expect(calls, isNot(contains('start')));
       expect(calls, isNot(contains('status')));
     },
