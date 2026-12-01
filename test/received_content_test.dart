@@ -186,6 +186,18 @@ void testReceiving(
         }
         return null;
       },
+      const MethodChannel('vela/clipboard'): (call) async {
+        if (call.method == 'writeFiles') {
+          effects.fileCopyAttempts.add(
+            (call.arguments['paths'] as List).cast<String>(),
+          );
+          if (failClipboardFiles) throw PlatformException(code: 'clipboard');
+        }
+        if (call.method == 'writeImage') {
+          effects.copiedImage = call.arguments['bytes'] as Uint8List;
+        }
+        return null;
+      },
       const MethodChannel('vela/files'): (call) async {
         if (call.method == 'openUrl') {
           effects.openedUrl = (call.arguments as Map)['url'] as String;

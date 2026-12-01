@@ -14,19 +14,24 @@ class PlatformClipboard {
   bool get _usesDocumentProvider => _os == 'android';
 
   Future<({List<String> files, Uint8List? image, String? text})> read() async {
-    final androidImage = _usesDocumentProvider ? await Pasteboard.image : null;
+    final androidImage = _usesDocumentProvider ? await readImage() : null;
     final files = androidImage == null ? await readFiles() : const <String>[];
     if (files.isNotEmpty) return (files: files, image: null, text: null);
-    final image = _usesDocumentProvider ? androidImage : await Pasteboard.image;
+    final image = _usesDocumentProvider ? androidImage : await readImage();
     final text = image == null
         ? (await Clipboard.getData(Clipboard.kTextPlain))?.text
         : null;
     return (files: files, image: image, text: text);
   }
 
-  Future<List<String>> readFiles() async => _usesDocumentProvider
+  Future<List<String>> readFiles() async =>
+      _usesDocumentProvider || _os == 'linux'
       ? await channel.invokeListMethod<String>('files') ?? const []
       : Pasteboard.files();
+
+  Future<Uint8List?> readImage() => _os == 'linux'
+      ? channel.invokeMethod<Uint8List>('image')
+      : Pasteboard.image;
 
   Future<void> writeText(String text) => _usesDocumentProvider
       ? channel.invokeMethod<void>('writeText', {'text': text})
@@ -37,7 +42,7 @@ class PlatformClipboard {
       : Pasteboard.writeImage(image);
 
   Future<void> writeFiles(List<String> references) async {
-    if (_usesDocumentProvider || _os == 'windows') {
+    if (_usesDocumentProvider || _os == 'windows' || _os == 'linux') {
       await channel.invokeMethod<void>('writeFiles', {'paths': references});
     } else if (!await Pasteboard.writeFiles(references)) {
       throw StateError('Clipboard rejected received files');
