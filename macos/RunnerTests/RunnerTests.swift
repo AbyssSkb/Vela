@@ -298,4 +298,61 @@ class RunnerTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: second.path))
   }
 
+  func testSelectedReceiveBookmarkFollowsMoveAndRefreshesStaleData() throws {
+    let suite = "VelaReceiveDirectoryTest-\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let original = URL(fileURLWithPath: "/original")
+    let relocated = URL(fileURLWithPath: "/relocated")
+    let previous = URL(fileURLWithPath: "/previous")
+    let old = Data([1]), refreshed = Data([2]), historical = Data([3])
+    var started: [URL] = []
+    var stopped: [URL] = []
+    var operations = ReceiveDirectoryAccess.BookmarkOperations()
+    operations.resolve = { data in
+      if data == old { return (original, false) }
+      return (previous, false)
+    }
+    operations.create = { url in url == original ? old : refreshed }
+    operations.start = { started.append($0); return true }
+    operations.stop = { stopped.append($0) }
+    defaults.set([historical], forKey: "vela_save_directory_bookmarks")
+    do {
+      let access = ReceiveDirectoryAccess(defaults: defaults, operations: operations)
+      try access.select(original)
+      XCTAssertEqual(try access.currentDirectory(), original)
+    }
+    operations.resolve = { data in
+      if data == old { return (relocated, true) }
+      if data == refreshed { return (relocated, false) }
+      return (previous, false)
+    }
+    do {
+      let access = ReceiveDirectoryAccess(defaults: defaults, operations: operations)
+      XCTAssertEqual(try access.currentDirectory(), relocated)
+      XCTAssertEqual(defaults.array(forKey: "vela_save_directory_bookmarks") as? [Data],
+                     [historical, refreshed])
+      XCTAssertEqual(defaults.data(forKey: "vela_save_directory_active_bookmark"), refreshed)
+      access.reset()
+      XCTAssertEqual(try access.location()["isDefault"] as? Bool, true)
+    }
+    XCTAssertEqual(started, stopped)
+  }
+
+  func testUnresolvedLegacyReceiveBookmarkDoesNotSelectAnotherDirectory() throws {
+    let suite = "VelaReceiveDirectoryTest-\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let old = Data([1])
+    defaults.set([old], forKey: "vela_save_directory_bookmarks")
+    defaults.set("/original", forKey: "vela_save_directory")
+    var operations = ReceiveDirectoryAccess.BookmarkOperations()
+    operations.resolve = { _ in (URL(fileURLWithPath: "/different"), false) }
+    operations.start = { _ in true }
+    operations.stop = { _ in }
+    let access = ReceiveDirectoryAccess(defaults: defaults, operations: operations)
+    XCTAssertThrowsError(try access.currentDirectory())
+    XCTAssertEqual(defaults.array(forKey: "vela_save_directory_bookmarks") as? [Data], [old])
+  }
+
 }
