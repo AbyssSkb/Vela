@@ -17,6 +17,8 @@ class _MemoryDatabase implements Database {
   final releaseWrite = Completer<void>();
   bool holdWrite = false;
   bool closed = false;
+  int failedCloses = 0;
+  bool failClose = false;
 
   @override
   Future<List<Map<String, Object?>>> rawQuery(
@@ -57,6 +59,10 @@ class _MemoryDatabase implements Database {
 
   @override
   Future<void> close() async {
+    if (failClose) {
+      failedCloses++;
+      throw StateError('could not close database');
+    }
     closed = true;
   }
 
@@ -83,6 +89,20 @@ class _MemoryFactory implements SqfliteDatabaseFactory {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _RetryCloseNode extends FakeNode {
+  bool failClose = false;
+  int failedCloses = 0;
+
+  @override
+  Future<void> close() async {
+    if (failClose) {
+      failedCloses++;
+      throw StateError('could not close node');
+    }
+    await super.close();
+  }
+}
+
 class _GatedStart extends FakeRustApi {
   _GatedStart(super.node);
   final started = Completer<void>();
@@ -105,14 +125,14 @@ void main() {
   late _MemoryDatabase database;
   late _MemoryFactory factory;
   late AppRuntime runtime;
-  late FakeNode node;
+  late _RetryCloseNode node;
 
   setUp(() {
     database = _MemoryDatabase();
     factory = _MemoryFactory(database);
     databaseFactory = factory;
     SharedPreferences.setMockInitialValues({});
-    node = FakeNode();
+    node = _RetryCloseNode();
     RustLib.initMock(api: FakeRustApi(node));
     messenger.setMockMethodCallHandler(
       paths,
@@ -162,6 +182,48 @@ void main() {
       await closing;
       expect(database.closed, isTrue);
       expect(node.closed, isTrue);
+    },
+  );
+
+  test(
+    'failed close retains the node and prevents replacement until retry',
+    () async {
+      await runtime.start();
+      node.failClose = true;
+      await expectLater(runtime.close(), throwsStateError);
+      expect(runtime.node, isNull);
+      expect(database.closed, isTrue);
+
+      await expectLater(runtime.start(), throwsStateError);
+      expect(node.failedCloses, 2);
+      expect(factory.opens, 1);
+
+      node.failClose = false;
+      await runtime.close();
+      expect(node.closed, isTrue);
+      RustLib.dispose();
+      final replacement = FakeNode();
+      RustLib.initMock(api: FakeRustApi(replacement));
+      expect((await runtime.start())?.node, same(replacement));
+      expect(factory.opens, 2);
+    },
+  );
+
+  test(
+    'failed store close can be retried without reopening the node',
+    () async {
+      await runtime.start();
+      database.failClose = true;
+      await expectLater(runtime.close(), throwsStateError);
+      expect(database.failedCloses, 1);
+      expect(node.closed, isTrue);
+      expect(database.closed, isFalse);
+      expect(runtime.node, isNull);
+
+      database.failClose = false;
+      await runtime.close();
+      expect(database.closed, isTrue);
+      expect(factory.opens, 1);
     },
   );
 

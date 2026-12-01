@@ -178,7 +178,12 @@ class PairedDevices {
   Future<void> _close() async {
     _closed = true;
     _trustRetry?.cancel();
-    await idle;
-    await store.close();
+    try {
+      await idle;
+      await store.close();
+    } catch (_) {
+      _closing = null;
+      rethrow;
+    }
   }
 }
