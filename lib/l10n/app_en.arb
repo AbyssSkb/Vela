@@ -150,6 +150,7 @@
   "saveFailed": "Could not save the file. Check storage space.",
   "transferPermissionDenied": "Access denied. Check file and folder permissions before trying again.",
   "transferStorageFull": "Not enough storage space. Free space on the affected device before trying again.",
+  "transferRecoveryLimit": "Too many pending receive recoveries. Restart Vela to recover them; if receiving is still unavailable, export diagnostics and contact support.",
   "transferSourceChanged": "The source file changed or is unavailable. Select it again.",
   "transferNetworkFailed": "Connection interrupted. Check both devices and the network, then try again.",
   "transferTimedOut": "Transfer timed out. Check that the other device is open and connected.",

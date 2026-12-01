@@ -42,22 +42,35 @@ receiveAcceptedContent({
   required bool Function() isCancelled,
   VoidCallback? onCleanupFailed,
 }) async {
-  final destination = await storage.receiveDirectory(profile, kind);
+  final ({String path, bool privateFallback, bool publishFromStaging})
+  destination;
+  try {
+    destination = await storage.receiveDirectory(profile, kind);
+  } catch (_) {
+    await _declineUnstartedOffer(offer);
+    rethrow;
+  }
   if (!stillAuthorized()) {
     await offer.decline();
     return null;
   }
-  final journal = await ReceiveJournal.begin(
-    profile: profile,
-    destination: destination.path,
-    staging: destination.publishFromStaging,
-    kind: kind,
-    offeredName: offeredName,
-    contentName: contentName,
-    sender: senderName(),
-    batchId: batchId,
-    count: expectedCount,
-  );
+  final ReceiveJournal journal;
+  try {
+    journal = await ReceiveJournal.begin(
+      profile: profile,
+      destination: destination.path,
+      staging: destination.publishFromStaging,
+      kind: kind,
+      offeredName: offeredName,
+      contentName: contentName,
+      sender: senderName(),
+      batchId: batchId,
+      count: expectedCount,
+    );
+  } catch (_) {
+    await _declineUnstartedOffer(offer);
+    rethrow;
+  }
   try {
     if (!stillAuthorized()) {
       await offer.decline();
@@ -113,6 +126,15 @@ receiveAcceptedContent({
       debugPrint('Could not clean receive intent: ${error.runtimeType}');
     }
     rethrow;
+  }
+}
+
+Future<void> _declineUnstartedOffer(IncomingRequest offer) async {
+  try {
+    await offer.decline();
+  } catch (error) {
+    // Preserve the local preflight error if the sender has already disconnected.
+    debugPrint('Could not decline unstarted receive: ${error.runtimeType}');
   }
 }
 

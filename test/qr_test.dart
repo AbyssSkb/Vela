@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:vela/device_pair_dialog.dart';
 import 'package:vela/main.dart';
 import 'package:vela/l10n/generated/app_localizations.dart';
+import 'package:vela/receive_journal.dart';
 import 'package:flutter/material.dart';
 
 void main() {
@@ -165,6 +166,14 @@ void main() {
     expect(
       transferErrorMessage(PlatformException(code: 'no_space'), en),
       en.transferStorageFull,
+    );
+    expect(
+      transferErrorMessage(const ReceiveRecoveryLimitExceeded(), en),
+      en.transferRecoveryLimit,
+    );
+    expect(
+      transferErrorMessage(const ReceiveRecoveryLimitExceeded(), zh),
+      zh.transferRecoveryLimit,
     );
   });
 }
