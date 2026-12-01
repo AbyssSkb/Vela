@@ -3,6 +3,8 @@ import UniformTypeIdentifiers
 
 @objc(ShareViewController)
 final class ShareViewController: NSViewController {
+  private var handoffStarted = false
+
   override func loadView() {
     let label = NSTextField(labelWithString: NSLocalizedString("Preparing…", comment: ""))
     label.alignment = .center
@@ -12,6 +14,8 @@ final class ShareViewController: NSViewController {
 
   override func viewDidAppear() {
     super.viewDidAppear()
+    guard !handoffStarted else { return }
+    handoffStarted = true
     Task { await handoff() }
   }
 
@@ -24,6 +28,7 @@ final class ShareViewController: NSViewController {
       return
     }
     let stage = UUID().uuidString
+    var published = false
     do {
       let directory = try inbox.prepare(stage: stage)
       var paths: [String] = []
@@ -87,12 +92,17 @@ final class ShareViewController: NSViewController {
       }
       guard !paths.isEmpty || text != nil else { throw NSError(domain: "Vela", code: 1) }
       try inbox.publish(stage: stage, paths: paths, text: text)
+      published = true
       guard NSWorkspace.shared.open(URL(string: "vela-share://open")!) else {
         throw NSError(domain: "Vela", code: 2)
       }
       extensionContext?.completeRequest(returningItems: nil)
     } catch {
-      inbox.cleanup(stage: stage)
+      if published {
+        inbox.withdraw(stage: stage)
+      } else {
+        inbox.cleanup(stage: stage)
+      }
       fail(error.localizedDescription)
     }
   }

@@ -251,4 +251,51 @@ class RunnerTests: XCTestCase {
       Array(repeating: path, count: 100))
   }
 
+  func testMalformedShareDoesNotBlockLaterValidShare() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let inbox = ShareInbox(root: root)
+    let stages = [UUID().uuidString, UUID().uuidString].sorted()
+    let malformedStage = stages[0]
+    let goodStage = stages[1]
+    let malformed = root.appendingPathComponent("\(malformedStage).json")
+    let staged = try inbox.prepare(stage: malformedStage)
+    let file = staged.appendingPathComponent("content")
+    try Data("saved".utf8).write(to: file)
+    try Data("invalid JSON".utf8).write(to: malformed)
+    _ = try inbox.prepare(stage: goodStage)
+    try inbox.publish(stage: goodStage, paths: [], text: "Hello")
+
+    let taken = try inbox.take()
+    XCTAssertEqual(taken?["stage"] as? String, goodStage)
+    XCTAssertEqual(taken?["text"] as? String, "Hello")
+    XCTAssertNil(try inbox.take())
+    XCTAssertTrue(
+      FileManager.default.fileExists(atPath: malformed.appendingPathExtension("invalid").path))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+  }
+
+  func testWithdrawRemovesUnclaimedShareButPreservesClaimedStage() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let inbox = ShareInbox(root: root)
+    let withdrawn = UUID().uuidString
+    let first = try inbox.prepare(stage: withdrawn)
+    try inbox.publish(stage: withdrawn, paths: [], text: "withdrawn")
+    inbox.withdraw(stage: withdrawn)
+    XCTAssertNil(try inbox.take())
+    XCTAssertFalse(FileManager.default.fileExists(atPath: first.path))
+
+    let consumed = UUID().uuidString
+    let second = try inbox.prepare(stage: consumed)
+    let file = second.appendingPathComponent("content")
+    try Data("saved".utf8).write(to: file)
+    try inbox.publish(stage: consumed, paths: [file.path], text: nil)
+    XCTAssertEqual(try inbox.take()?["stage"] as? String, consumed)
+    inbox.withdraw(stage: consumed)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+    inbox.cleanup(stage: consumed)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: second.path))
+  }
+
 }

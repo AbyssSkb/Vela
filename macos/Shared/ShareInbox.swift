@@ -42,13 +42,46 @@ struct ShareInbox {
   func take() throws -> [String: Any]? {
     let entries =
       (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-    guard let file = entries.filter({ $0.pathExtension == "json" }).sorted(by: {
+    for file in entries.filter({ $0.pathExtension == "json" }).sorted(by: {
       $0.lastPathComponent < $1.lastPathComponent
-    }).first else { return nil }
-    let value = try Self.decodeManifest(Data(contentsOf: file), file: file, root: root)
-    // Taking consumes the manifest; Dart releases the stage after sending or abandoning it.
-    try FileManager.default.removeItem(at: file)
-    return value
+    }) {
+      let data: Data
+      do {
+        data = try Data(contentsOf: file)
+      } catch {
+        NSLog("Vela could not read a queued share manifest")
+        continue
+      }
+      let value: [String: Any]
+      do {
+        value = try Self.decodeManifest(data, file: file, root: root)
+      } catch {
+        // Preserve the staged content for recovery without blocking later shares.
+        try? FileManager.default.moveItem(at: file, to: file.appendingPathExtension("invalid"))
+        NSLog("Vela skipped a malformed share manifest")
+        continue
+      }
+      // Removing the manifest claims ownership of its stage. If another
+      // process has withdrawn or consumed it, this consumer must not use it.
+      do {
+        try FileManager.default.removeItem(at: file)
+        return value
+      } catch {
+        NSLog("Vela could not claim a queued share")
+      }
+    }
+    return nil
+  }
+
+  func withdraw(stage: String) {
+    guard UUID(uuidString: stage) != nil else { return }
+    let manifest = root.appendingPathComponent("\(stage).json")
+    // Only remove staged data if the publisher still owns the manifest.
+    // If the main app has already taken it, the main app owns its cleanup.
+    do {
+      try FileManager.default.removeItem(at: manifest)
+      cleanup(stage: stage)
+    } catch {}
   }
 
   func cleanup(stage: String) {
