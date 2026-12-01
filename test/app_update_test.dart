@@ -16,7 +16,7 @@ void main() {
   const channel = MethodChannel('vela/update-test');
   const repository = 'AbyssSkb/Vela';
   const assetUrl =
-      'https://github.com/AbyssSkb/Vela/releases/download/v1.1.0/Vela-linux-x64.AppImage';
+      'https://github.com/AbyssSkb/Vela/releases/download/v1.1.0/Vela-1.1.0-linux-x64.AppImage';
   final bytes = utf8.encode('verified update fixture');
   late SimpleKeyPair keyPair;
   late String publicKey;
@@ -37,7 +37,7 @@ void main() {
     int build = 6,
     String platform = 'linux',
     String arch = 'x64',
-    String url = assetUrl,
+    String? url,
     String? sha256,
     int? size,
   }) => {
@@ -45,7 +45,15 @@ void main() {
     'build': build,
     'platform': platform,
     'arch': arch,
-    'url': url,
+    'url':
+        url ??
+        'https://github.com/$repository/releases/download/v$version/Vela-$version-$platform-$arch${switch (platform) {
+          'android' => '.apk',
+          'linux' => '.AppImage',
+          'macos' => '.zip',
+          'windows' => '-setup.exe',
+          _ => '',
+        }}',
     'sha256': sha256 ?? crypto.sha256.convert(bytes).toString(),
     'size': size ?? bytes.length,
   };
@@ -90,6 +98,7 @@ void main() {
       expect(manifest.newerThan('1.1.0', 6), isFalse);
       expect(manifest.newerThan('1.2.0', 5), isFalse);
       expect(manifest.newerThan('1.0.0', 7), isFalse);
+      expect(manifest.newerThan('1.1.0-beta.1', 5), isFalse);
       final prerelease = await verify(
         await envelope(payload(version: '1.1.0-beta.2', build: 7)),
       );
@@ -122,6 +131,10 @@ void main() {
       ),
       payload(url: '$assetUrl?redirect=elsewhere'),
       payload(url: '$assetUrl.exe'),
+      payload(url: assetUrl.replaceFirst('/v1.1.0/', '/v1.2.0/')),
+      payload(url: assetUrl.replaceFirst('Vela-1.1.0', 'Vela-1.2.0')),
+      payload(url: assetUrl.replaceFirst('-x64.', '-arm64.')),
+      payload(build: 65536),
       payload(size: 1024 * 1024 * 1024 + 1),
       payload(sha256: 'invalid'),
     ]) {
@@ -137,7 +150,7 @@ void main() {
           ...payload(
             platform: 'macos',
             arch: 'arm64',
-            url: 'https://github.com/AbyssSkb/Vela/releases/download/v1.1.0/Vela-macos-arm64.zip',
+            url: 'https://github.com/AbyssSkb/Vela/releases/download/v1.1.0/Vela-1.1.0-macos-arm64.zip',
           ),
           'edSignature': signature,
         };
@@ -195,6 +208,46 @@ void main() {
           .setMockMethodCallHandler(channel, null);
       await cache.delete(recursive: true);
     });
+
+    for (final (installed, offered, feed, expected) in [
+      ('1.0.0-beta.1', '1.1.0-beta.2', 'updates', AppUpdateState.ready),
+      ('1.0.0', '1.1.0', 'updates-stable', AppUpdateState.ready),
+      ('1.0.0', '1.1.0-beta.2', 'updates-stable', AppUpdateState.error),
+      ('1.0.0-beta.1', '1.1.0', 'updates', AppUpdateState.error),
+    ]) {
+      test(
+        '$installed only accepts its own update channel ($offered)',
+        () async {
+          controller.dispose();
+          signed = await envelope(payload(version: offered));
+          final urls = <Uri>[];
+          controller = AppUpdateController(
+            platform: 'linux',
+            arch: 'x64',
+            version: installed,
+            build: 5,
+            publicKey: publicKey,
+            channel: channel,
+            readUrl: (url) {
+              urls.add(url);
+              return Stream.value(url.path.endsWith('.json') ? signed : bytes);
+            },
+          );
+          await controller.start();
+          expect(
+            urls.first.path,
+            '/$repository/releases/download/$feed/linux-x64.json',
+          );
+          expect(controller.state, expected);
+          if (expected == AppUpdateState.error) {
+            expect(controller.errorCode, 'verification_failed');
+            expect(urls, hasLength(1));
+          } else {
+            expect(urls, hasLength(2));
+          }
+        },
+      );
+    }
 
     test('Linux rollback is reported before checking again', () async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -357,7 +410,7 @@ void main() {
         ...payload(
           platform: 'macos',
           arch: 'arm64',
-          url: 'https://github.com/AbyssSkb/Vela/releases/download/v1.1.0/Vela-macos-arm64.zip',
+          url: 'https://github.com/AbyssSkb/Vela/releases/download/v1.1.0/Vela-1.1.0-macos-arm64.zip',
         ),
         'edSignature': base64Encode(archiveSignature.bytes),
       });
@@ -489,7 +542,7 @@ void main() {
         ...payload(
           platform: 'macos',
           arch: 'arm64',
-          url: 'https://github.com/AbyssSkb/Vela/releases/download/v1.1.0/Vela-macos-arm64.zip',
+          url: 'https://github.com/AbyssSkb/Vela/releases/download/v1.1.0/Vela-1.1.0-macos-arm64.zip',
         ),
         'edSignature': base64Encode(archiveSignature.bytes),
       });

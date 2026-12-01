@@ -84,6 +84,8 @@ On desktop, the menu bar or tray icon shows when a transfer is in progress or ha
 
 In an update-enabled release, Vela checks for updates in the background. To check or install manually, open **Settings → About Vela → App updates**. When an update is ready, finish any transfer, pairing, or folder operation before confirming installation.
 
+Beta and stable builds check their own channels. Existing beta installations keep receiving betas; to switch to stable, download a compatible stable installer with a newer build from the release page and follow its upgrade notes. Do not uninstall or downgrade without backing up received files and checking the compatibility notes.
+
 Vela verifies the signed update and installer before handing off to the system. On Android, follow the system's installation and permission prompts. On Linux, move the AppImage to a writable location if the current one is read-only.
 
 On Linux, versions with startup-confirmed updates retain the previous AppImage until the new version renders its window and initializes its local node. If startup fails, Vela attempts to restore the previous package and reports the rollback in **App updates**. An update started by an older Vela version still uses that version's updater.

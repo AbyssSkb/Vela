@@ -14,12 +14,17 @@ def parse_version(pubspec: str) -> dict:
     match = re.search(r"^version:\s*['\"]?([^\s'\"]+)", pubspec, re.M)
     if not match:
         raise ValueError("pubspec.yaml has no version")
-    parsed = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?\+(\d+)", match[1])
+    parsed = re.fullmatch(
+        r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
+        r"(-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\+([1-9]\d*)", match[1])
     if not parsed:
         raise ValueError("version must be major.minor.patch[-prerelease]+build")
     major, minor, patch, prerelease, build = parsed.groups()
+    if prerelease and any(part.isdecimal() and len(part) > 1 and part.startswith("0")
+                          for part in prerelease[1:].split(".")):
+        raise ValueError("numeric prerelease identifiers must not have leading zeros")
     numbers = [int(major), int(minor), int(patch), int(build)]
-    if any(n > 65535 for n in numbers) or numbers[-1] == 0:
+    if any(n > 65535 for n in numbers):
         raise ValueError("installer version components must fit 16 bits; build must be positive")
     base = f"{major}.{minor}.{patch}"
     version = base + (prerelease or "")
