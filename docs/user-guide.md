@@ -80,6 +80,8 @@ In an update-enabled release, Vela checks for updates in the background. To chec
 
 Vela verifies the signed update and installer before handing off to the system. On Android, follow the system's installation and permission prompts. On Linux, move the AppImage to a writable location if the current one is read-only.
 
+On Linux, versions with startup-confirmed updates retain the previous AppImage until the new version renders its window and initializes its local node. If startup fails, Vela attempts to restore the previous package and reports the rollback in **App updates**. An update started by an older Vela version still uses that version's updater.
+
 ## Connections and local data
 
 Keep Vela running on both devices. You can use the same sharing steps on one network or across networks. Vela connects directly when it can and uses a relay when needed. Traffic is encrypted between the devices on either path. Vela uses Iroh's public discovery and relay services by default. An enabled, nonempty custom relay list in **Settings → Troubleshooting** replaces the default relay list.

@@ -196,6 +196,23 @@ void main() {
       await cache.delete(recursive: true);
     });
 
+    test('Linux rollback is reported before checking again', () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'takeRollback') return true;
+            if (call.method == 'getUpdateDirectory') return cache.path;
+            return null;
+          });
+      await controller.start();
+      expect(controller.state, AppUpdateState.error);
+      expect(controller.errorCode, 'rolled_back');
+      expect(requests, 0);
+      expect(controller.canCheck, isTrue);
+      await controller.check();
+      expect(controller.state, AppUpdateState.ready);
+      expect(requests, 2);
+    });
+
     test(
       'downloads automatically but installation waits for an idle app',
       () async {

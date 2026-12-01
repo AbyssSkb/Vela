@@ -191,6 +191,11 @@ class AppUpdateController extends ChangeNotifier {
       if (_disposed) return;
       _setState(AppUpdateState.idle);
       _timer = Timer.periodic(const Duration(hours: 12), (_) => check());
+      if (platform == 'linux' &&
+          await _channel.invokeMethod<bool>('takeRollback') == true) {
+        _fail('rolled_back');
+        return;
+      }
       await check();
     } catch (_) {
       _fail('update_failed');
