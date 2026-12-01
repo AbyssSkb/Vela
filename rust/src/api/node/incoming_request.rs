@@ -14,6 +14,7 @@ use anyhow::Context;
 use anyhow::{anyhow, bail, Result};
 use flutter_rust_bridge::frb;
 use iroh::endpoint::{RecvStream, SendStream};
+use std::future::Future;
 use std::path::Path;
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -177,35 +178,50 @@ impl IncomingRequest {
         let mut paths = Vec::new();
         let mut saved = false;
         let receive = async {
-            self.accept_transfer(&mut send).await?;
+            cancellable_receive(&cancel, self.accept_transfer(&mut send)).await?;
+            // The blocking filesystem open behind Tokio cannot be cancelled.
+            // Always await creation and register its path before racing data I/O.
             let mut last_report = (0, tokio::time::Instant::now());
             let mut buf = vec![0u8; 64 * 1024];
             for entry in &metadata.files {
+                if *cancel.borrow() {
+                    return Err(FailureCode::Cancelled.error("transfer cancelled"));
+                }
                 let (path, mut file) =
                     create_unique_destination(Path::new(&directory), &entry.name).await?;
                 paths.push(path);
-                receive_file_contents_and_checksum(
-                    &mut recv,
-                    &mut send,
-                    &mut file,
-                    entry.size,
-                    &mut buf,
-                    &job.progress,
-                    &mut last_report,
+                let received = cancellable_receive(
+                    &cancel,
+                    receive_file_contents_and_checksum(
+                        &mut recv,
+                        &mut send,
+                        &mut file,
+                        entry.size,
+                        &mut buf,
+                        &job.progress,
+                        &mut last_report,
+                    ),
                 )
-                .await?;
+                .await;
+                // A cancelled write may still own a file handle in Tokio.
+                // Drain it before removing an incomplete file on Windows.
+                drop(file.into_std().await);
+                received?;
+            }
+            if *cancel.borrow() {
+                return Err(FailureCode::Cancelled.error("transfer cancelled"));
             }
             saved = true;
-            acknowledge_saved_files(&mut send).await
+            cancellable_receive(&cancel, acknowledge_saved_files(&mut send)).await
         };
-        let result = tokio::select! {
-            biased;
-            _ = wait_for_cancellation(cancel) => Err(FailureCode::Cancelled.error("transfer cancelled")),
-            result = with_path_monitor(receive, receive_transfer_path(&self._connection, &job.transfer)) => result,
-        };
+        let result = with_path_monitor(
+            receive,
+            receive_transfer_path(&self._connection, &job.transfer),
+        )
+        .await;
         if !saved {
             for path in &paths {
-                let _ = tokio::fs::remove_file(path).await;
+                remove_incomplete_file(path).await;
             }
             result?;
         }
@@ -251,13 +267,33 @@ impl IncomingRequest {
             result = with_path_monitor(receive, receive_transfer_path(&self._connection, &job.transfer)) => result,
         };
         if result.is_err() && !saved {
-            drop(file);
-            let _ = tokio::fs::remove_file(&path).await;
+            drop(file.into_std().await);
+            remove_incomplete_file(&path).await;
         }
         if !saved {
             result?;
         }
         Ok(path.to_string_lossy().into_owned())
+    }
+}
+
+async fn cancellable_receive<T>(
+    cancel: &tokio::sync::watch::Receiver<bool>,
+    work: impl Future<Output = Result<T>>,
+) -> Result<T> {
+    tokio::select! {
+        biased;
+        _ = wait_for_cancellation(cancel.clone()) =>
+            Err(FailureCode::Cancelled.error("transfer cancelled")),
+        result = work => result,
+    }
+}
+
+async fn remove_incomplete_file(path: &Path) {
+    if let Err(error) = tokio::fs::remove_file(path).await {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            log::warn!("could not clean up incomplete receive: {}", error.kind());
+        }
     }
 }
 
