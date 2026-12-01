@@ -611,6 +611,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           await _takePendingShare();
         } else if (call.method == 'confirmedAvailable') {
           _confirmedShareAvailable = true;
+          // Explicit sharing can retry startup even with background receiving off.
+          // If startup fails again the native service is notified by nodeFailed.
+          if (node == null &&
+              error != null &&
+              !changingRelay &&
+              !updates.installing) {
+            await _retryFromUI();
+          }
           unawaited(_sendNextConfirmedShare());
         } else if (call.method == 'sendMenuFiles' && Platform.isMacOS) {
           await _sendMenuFiles(call.arguments);
