@@ -32,6 +32,24 @@ fn folder_roundtrip_preserves_contents_and_never_overwrites() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn packing_rejects_excess_directory_metadata_before_publication() -> Result<()> {
+    let base = tempfile::tempdir()?;
+    let source = base.path().join("source");
+    let archives = base.path().join("archives");
+    fs::create_dir(&source)?;
+    fs::create_dir(&archives)?;
+    fs::write(source.join("first.txt"), "first")?;
+    fs::write(source.join("second.txt"), "second")?;
+    let error =
+        pack_folder_with_directory_limit(&source, &archives, &cancelled(), 100).unwrap_err();
+    assert_eq!(error.to_string(), "ZIP directory limit exceeded");
+    assert_eq!(fs::read_dir(&archives)?.count(), 0);
+    let archive = pack_folder(&source, &archives, &cancelled())?;
+    assert!(Path::new(&archive).exists());
+    Ok(())
+}
+
 fn make_zip(path: &Path, entries: &[(&str, Option<u32>)]) -> Result<()> {
     let mut zip = ZipWriter::new(File::create(path)?);
     for (name, mode) in entries {
