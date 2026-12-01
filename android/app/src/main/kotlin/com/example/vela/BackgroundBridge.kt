@@ -23,6 +23,14 @@ private const val COMPLETION_TIMEOUT_MS = 30_000L
 
 class BackgroundBridge(context: Context, private val isVisible: () -> Boolean) {
     private val context = context.applicationContext
+    private var activeProgressId: String? = null
+
+    private fun finishProgress(id: String?): Boolean {
+        if (id != null && activeProgressId != null && id != activeProgressId) return false
+        activeProgressId = null
+        NotificationManagerCompat.from(context).cancel(NotificationChannels.TRANSFER_ID)
+        return true
+    }
 
     fun handle(call: MethodCall, result: MethodChannel.Result): Boolean {
         when (call.method) {
@@ -138,6 +146,7 @@ class BackgroundBridge(context: Context, private val isVisible: () -> Boolean) {
                         .setSilent(true)
                         .setRequestPromotedOngoing(NotificationChannels.promote(context))
                 val transferId = call.argument<String>("id")
+                activeProgressId = transferId
                 if (transferId != null && call.argument<Boolean>("cancelling") != true) {
                     val cancelIntent =
                         Intent(context, OfferActionReceiver::class.java)
@@ -189,16 +198,19 @@ class BackgroundBridge(context: Context, private val isVisible: () -> Boolean) {
                 result.success(null)
             }
             "clearTransfer" -> {
-                NotificationManagerCompat.from(context).cancel(NotificationChannels.TRANSFER_ID)
+                finishProgress(call.argument<String>("id"))
                 result.success(null)
             }
             "finishTransfer" -> {
+                if (!finishProgress(call.argument<String>("id"))) {
+                    result.success(null)
+                    return true
+                }
                 val testNotification =
                     context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
                         call.argument<Boolean>("test") == true
                 if ((isVisible() && !testNotification) ||
                     !NotificationChannels.enabled(context, NotificationChannels.SHOW_TRANSFERS)) {
-                    NotificationManagerCompat.from(context).cancel(NotificationChannels.TRANSFER_ID)
                     result.success(null)
                     return true
                 }
@@ -325,7 +337,6 @@ class BackgroundBridge(context: Context, private val isVisible: () -> Boolean) {
                         android.util.Log.w("Vela", "Cannot create open action", e)
                     }
                 }
-                NotificationManagerCompat.from(context).cancel(NotificationChannels.TRANSFER_ID)
                 try {
                     NotificationManagerCompat.from(context)
                         .notify(CompletionExpiryReceiver.TAG, notificationId, builder.build())

@@ -112,6 +112,7 @@ final class PickedFile extends PlatformFile {
 
 class FolderJob implements FolderArchiveJob {
   String? source;
+  Completer<void>? packGate;
   @override
   Future<void> cancel() async {}
   @override
@@ -120,6 +121,7 @@ class FolderJob implements FolderArchiveJob {
     required String outputDir,
   }) async {
     this.source = source;
+    await packGate?.future;
     final file = File('$outputDir/test.vela-folder.zip');
     await file.writeAsString('archive');
     return file.path;
@@ -971,8 +973,8 @@ void main() {
   testWidgets('sending a folder deletes the temporary archive after success', (
     tester,
   ) async {
-    final node = RecordingNode();
-    final folderJob = FolderJob();
+    final node = RecordingNode()..sendGate = Completer<void>();
+    final folderJob = FolderJob()..packGate = Completer<void>();
     await withHomeTestEnvironment(
       tester,
       devices: devices,
@@ -988,7 +990,18 @@ void main() {
           await tester.pump(const Duration(milliseconds: 300));
           expect(find.text('source'), findsOneWidget);
           await choosePhone(tester);
+          final dynamic home = tester.state(find.byType(HomePage));
+          await waitForHome(tester, () => folderJob.source != null);
+          final preparationId = home.notificationTransferId;
+          expect(preparationId, isNotNull);
+          folderJob.packGate!.complete();
+          await waitForHome(tester, () => node.attemptedPath != null);
+          expect(home.notificationTransferId, isNotNull);
+          expect(home.notificationTransferId, isNot(preparationId));
+          node.sendGate!.complete();
           await waitForSend(tester);
+          await waitForHome(tester, () => !home.contentOperationActive);
+          expect(home.notificationTransferId, isNull);
           expect(folderJob.source, source);
           expect(node.sentText, 'archive');
           expect(node.sentKind, 'file');

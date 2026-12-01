@@ -815,8 +815,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final job = node!.newTransferJob();
     activeTransfer = job;
     _setTransferring(true);
-    cancelling = false;
+    _resetTransferPresentation(target, contentName, peerType);
     contentProcessing = null;
+    transferRate = TransferRate();
+    transferClock = Stopwatch()..start();
+    return job;
+  }
+
+  void _resetTransferPresentation(
+    String? target,
+    String? contentName,
+    String? peerType,
+  ) {
+    cancelling = false;
     connectionRoute = '';
     hasTransferred = false;
     sendingTo = target;
@@ -826,10 +837,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     transferProgress = null;
     transferredBytes = 0;
     totalBytes = 0;
-    transferRate = TransferRate();
-    transferClock = Stopwatch()..start();
+    transferRate = null;
+    transferClock = null;
     lastSystemTransferUpdate = 0;
-    return job;
   }
 
   void _setNodeStatus(String status) =>
@@ -879,12 +889,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     String? openLabel,
     bool completed = false,
   }) {
-    if (!Platform.isAndroid) return;
+    final id = notificationTransferId;
+    notificationTransferId = null;
+    if (!Platform.isAndroid || !mounted) return;
     unawaited(
       backgroundChannel
           .invokeMethod<void>(
             message != null ? 'finishTransfer' : 'clearTransfer',
             {
+              'id': id,
               'text': message,
               'path': path,
               'name': name,
@@ -2502,10 +2515,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     String? archive;
     String? stagedFolder;
     var preparing = true;
+    String? preparationResult;
+    final translations = t;
     try {
       setState(() {
         contentOperationActive = true;
-        cancelling = false;
+        _resetTransferPresentation(
+          _sendDeviceName(id),
+          folderName,
+          peerTypes[id],
+        );
         contentProcessing = ContentProcessing.preparingFolder;
         activity = t.preparingFolder;
       });
@@ -2524,6 +2543,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       final job = await newFolderArchiveJob();
       folderJob = job;
       if (!mounted || shuttingDown || cancelling) {
+        preparationResult = cancelling ? translations.transferCancelled : null;
         await job.cancel();
         if (mounted && cancelling) _message(t.transferCancelled);
         return;
@@ -2533,6 +2553,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       folderJob = null;
       folderOperation = false;
       if (mounted && cancelling) {
+        preparationResult = t.transferCancelled;
         _message(t.transferCancelled);
         return;
       }
@@ -2543,6 +2564,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         activity = null;
       });
       preparing = false;
+      _finishSystemTransfer(null);
       _setTransferring(false);
       final path = archive;
       archive = null;
@@ -2559,6 +2581,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       );
     } catch (e) {
       debugPrint('Could not prepare folder: $e');
+      preparationResult = cancelling
+          ? translations.transferCancelled
+          : translations.folderPrepareFailed;
       if (mounted) {
         _message(
           cancelling ? t.transferCancelled : t.folderPrepareFailed,
@@ -2566,8 +2591,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         );
       }
     } finally {
-      folderJob = null;
-      folderOperation = false;
       if (archive != null) {
         try {
           await File(archive).delete();
@@ -2583,6 +2606,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         }
       }
       if (preparing) {
+        folderJob = null;
+        folderOperation = false;
+        _finishSystemTransfer(preparationResult);
         if (mounted) {
           setState(() {
             contentOperationActive = false;
@@ -2626,10 +2652,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     String? stagedArchive;
     Directory? restoredTemp;
+    String? restorationResult;
+    var restoredSuccessfully = false;
+    final translations = t;
     try {
       setState(() {
         contentOperationActive = true;
-        cancelling = false;
+        _resetTransferPresentation(null, null, null);
         contentProcessing = ContentProcessing.restoringFolder;
         activity = t.restoringFolder;
       });
@@ -2658,13 +2687,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       final job = await newFolderArchiveJob();
       folderJob = job;
       if (!mounted || shuttingDown || cancelling) {
+        restorationResult = cancelling ? translations.transferCancelled : null;
         await job.cancel();
         if (mounted && cancelling) _message(t.transferCancelled);
         return;
       }
       final restored = await job.restore(archive: source, outputDir: outputDir);
       folderJob = null;
-      if (cancelling) throw StateError('folder operation cancelled');
+      if (Platform.isAndroid && cancelling) {
+        throw StateError('folder operation cancelled');
+      }
       final path = Platform.isAndroid
           ? await const MethodChannel('vela/files').invokeMethod<String>(
               'saveFolder',
@@ -2672,6 +2704,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             )
           : restored;
       if (path == null) throw StateError('Could not save folder');
+      restorationResult = translations.folderRestored;
+      restoredSuccessfully = true;
       if (mounted) {
         _message(
           t.folderRestored,
@@ -2682,6 +2716,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
     } catch (e) {
       debugPrint('Could not restore folder: $e');
+      restorationResult = cancelling
+          ? translations.transferCancelled
+          : translations.folderRestoreFailed;
       if (mounted) {
         _message(
           cancelling ? t.transferCancelled : t.folderRestoreFailed,
@@ -2705,6 +2742,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
       folderJob = null;
       folderOperation = false;
+      _finishSystemTransfer(restorationResult, completed: restoredSuccessfully);
       if (mounted) {
         setState(() {
           contentOperationActive = false;

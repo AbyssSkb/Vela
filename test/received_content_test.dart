@@ -86,9 +86,14 @@ class ReceivingNode extends FakeNode {
 
 class RestoreJob implements FolderArchiveJob {
   String? archive;
+  Completer<void>? gate;
 
   @override
-  Future<void> cancel() async {}
+  Future<void> cancel() async {
+    if (gate case final pending? when !pending.isCompleted) {
+      pending.completeError(StateError('cancelled'));
+    }
+  }
 
   @override
   Future<String> restore({
@@ -96,6 +101,7 @@ class RestoreJob implements FolderArchiveJob {
     required String outputDir,
   }) async {
     this.archive = archive;
+    await gate?.future;
     return (await Directory('$outputDir/Photos').create()).path;
   }
 
@@ -401,23 +407,51 @@ void main() {
     openAfterReceive: true,
   );
 
-  testReceiving(
-    'restoring a received folder preserves its original ZIP and clipboard',
-    ContentOffer('file', {'Photos.vela-folder.zip': utf8.encode('archive')}),
-    (tester, effects) async {
-      expect(effects.fileCopyAttempts, isEmpty);
-      final prefs = await SharedPreferences.getInstance();
-      final archive = TransferRecord.decode(prefs.getString('history_test'))
-          .single
-          .fileReference!;
-      expect(archive, endsWith('Photos.vela-folder.zip'));
-      await tester.tap(find.text('Restore folder'));
-      await waitFor(tester, find.text('Folder restored'));
-      expect(effects.restored.archive, archive);
-      expect(File(archive).readAsStringSync(), 'archive');
-    },
-    macOnly: true,
-  );
+  for (final outcome in ['success', 'failure', 'cancel']) {
+    testReceiving(
+      'restoring a received folder clears its own operation after $outcome',
+      ContentOffer('file', {'Photos.vela-folder.zip': utf8.encode('archive')}),
+      (tester, effects) async {
+        expect(effects.fileCopyAttempts, isEmpty);
+        final prefs = await SharedPreferences.getInstance();
+        final archive = TransferRecord.decode(prefs.getString('history_test'))
+            .single
+            .fileReference!;
+        final dynamic home = tester.state(find.byType(HomePage));
+        expect(home.notificationTransferId, isNull);
+        effects.restored.gate = Completer<void>();
+        await tester.tap(find.text('Restore folder'));
+        await waitForHome(tester, () => effects.restored.archive != null);
+        expect(home.notificationTransferId, isNotNull);
+        expect(home.folderOperation, isTrue);
+        switch (outcome) {
+          case 'success':
+            effects.restored.gate!.complete();
+          case 'failure':
+            effects.restored.gate!.completeError(StateError('restore failed'));
+          case 'cancel':
+            await tester.pump();
+            await waitForHome(
+              tester,
+              () => find
+                  .byKey(const ValueKey('cancel-transfer'))
+                  .evaluate()
+                  .isNotEmpty,
+            );
+            await tester.tap(find.byKey(const ValueKey('cancel-transfer')));
+        }
+        await waitForHome(tester, () => !home.contentOperationActive);
+        expect(home.notificationTransferId, isNull);
+        expect(home.folderOperation, isFalse);
+        if (outcome == 'success') {
+          await waitFor(tester, find.text('Folder restored'));
+        }
+        expect(effects.restored.archive, archive);
+        expect(File(archive).readAsStringSync(), 'archive');
+      },
+      macOnly: true,
+    );
+  }
 
   testReceiving(
     'a received image file requires Copy even with the former image setting',
