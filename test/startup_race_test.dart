@@ -206,7 +206,13 @@ void main() {
       );
       factory.releaseClose.complete();
       final dynamic home = tester.state(find.byType(HomePage));
-      await waitUntil(tester, () => identical(home.node, node));
+      await waitUntil(
+        tester,
+        () =>
+            identical(home.node, node) &&
+            home.prefs != null &&
+            home.error == null,
+      );
       expect(api.starts, 2);
       expect(home.error, isNull);
     } finally {
@@ -277,7 +283,10 @@ void main() {
     try {
       await mount(tester, dir);
       final dynamic home = tester.state(find.byType(HomePage));
-      await waitUntil(tester, () => identical(home.node, first));
+      await waitUntil(
+        tester,
+        () => identical(home.node, first) && home.prefs != null,
+      );
       final store = home.historyStore as TransferHistoryStore;
       final notifier = store.records;
       var notifications = 0;

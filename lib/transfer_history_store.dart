@@ -50,7 +50,16 @@ class TransferHistoryStore {
 
   Future<void> addAll(List<TransferRecord> additions) => _enqueue(() async {
     if (additions.isEmpty) return;
-    await _write([...additions.reversed, ...(_pending ?? records.value)]);
+    final current = _pending ?? records.value;
+    final existing = {
+      for (final record in current)
+        if (record.receiveId != null) record.receiveId,
+    };
+    final fresh = additions.where(
+      (record) =>
+          record.receiveId == null || !existing.contains(record.receiveId),
+    );
+    await _write([...fresh.toList().reversed, ...current]);
   });
 
   Future<bool> remove(

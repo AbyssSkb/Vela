@@ -149,7 +149,7 @@ void main() {
 
           await mount(tester, dir, language);
           final dynamic home = tester.state(find.byType(HomePage));
-          await waitFor(tester, () => home.node != null);
+          await waitFor(tester, () => home.node != null && home.prefs != null);
           await tester.pump();
           expect(find.text(notice), findsNothing);
         } finally {
@@ -169,7 +169,7 @@ void main() {
     try {
       await mount(tester, dir, 'en');
       final dynamic home = tester.state(find.byType(HomePage));
-      await waitFor(tester, () => home.node != null);
+      await waitFor(tester, () => home.node != null && home.prefs != null);
       await tester.pump();
       expect(find.text('Pair your devices again.'), findsNothing);
       expect(

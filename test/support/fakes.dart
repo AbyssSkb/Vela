@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:vela/peer_store.dart';
 import 'package:vela/src/rust/api/node.dart';
 import 'package:vela/src/rust/frb_generated.dart';
@@ -10,6 +13,19 @@ import 'package:sqflite_common/src/factory.dart';
 
 const peerId =
     'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+
+Future<void> writeReceiveCompletion(String? path, List<String> files) async {
+  if (path == null) return;
+  final entries = [
+    for (final source in files)
+      {
+        'path': source,
+        'size': await File(source).length(),
+        'sha256': (await sha256.bind(File(source).openRead()).first).toString(),
+      },
+  ];
+  await File(path).writeAsString(jsonEncode(entries), flush: true);
+}
 
 class MemoryPeerStore implements PeerStore {
   String? saved;

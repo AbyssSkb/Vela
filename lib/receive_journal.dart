@@ -1,0 +1,194 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart' as crypto;
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'content_kind.dart';
+import 'received_storage.dart';
+
+/// A private intent exists before transport; Rust commits the checksummed
+/// completion marker before acknowledging the sender. External publication
+/// references are recorded before removing the private source files.
+class ReceiveJournal {
+  ReceiveJournal._(this.directory, this._intent);
+
+  final Directory directory;
+  final Map<String, dynamic> _intent;
+  String get id => directory.uri.pathSegments.where((s) => s.isNotEmpty).last;
+  TransferKind get kind => TransferKind.fromWire(_intent['kind'] as String);
+  String get offeredName => _intent['offeredName'] as String;
+  String get contentName => _intent['contentName'] as String;
+  String get sender => _intent['sender'] as String;
+  String? get batchId => _intent['batchId'] as String?;
+  DateTime get time => DateTime.parse(_intent['time'] as String);
+  String get destination =>
+      ownsStaging ? _ownedStaging.path : _intent['destination'] as String;
+  Directory get _ownedStaging =>
+      Directory('${directory.parent.parent.path}/.vela-$id');
+  bool get ownsStaging => _intent['ownsStaging'] == true;
+  int get count => _intent['count'] as int;
+  String get completionPath => '${directory.path}/complete.json';
+  File get _published => File('${directory.path}/published.json');
+  File get _cancelled => File('${directory.path}/cancelled');
+
+  static Future<Directory> root(String profile) async => Directory(
+    '${(await getApplicationSupportDirectory()).path}/Vela/$profile/receive-recovery',
+  ).create(recursive: true);
+
+  static Future<ReceiveJournal> begin({
+    required String profile,
+    required String destination,
+    required bool staging,
+    required TransferKind kind,
+    required String offeredName,
+    required String contentName,
+    required String sender,
+    required String? batchId,
+    required int count,
+  }) async {
+    final directory = await (await root(profile)).createTemp('receive-');
+    final data = staging
+        ? '${directory.parent.parent.path}/.vela-${directory.uri.pathSegments.where((s) => s.isNotEmpty).last}'
+        : destination;
+    final journal = ReceiveJournal._(directory, {
+      'kind': kind.wireName,
+      'offeredName': offeredName,
+      'contentName': contentName,
+      'sender': sender,
+      'batchId': batchId,
+      'time': DateTime.now().toIso8601String(),
+      'destination': data,
+      'ownsStaging': staging,
+      'count': count,
+    });
+    try {
+      await journal._write('intent.json', journal._intent);
+      if (staging) await Directory(data).create();
+      return journal;
+    } catch (_) {
+      await directory.delete(recursive: true);
+      rethrow;
+    }
+  }
+
+  static Future<List<ReceiveJournal>> pending(String profile) async {
+    final result = <ReceiveJournal>[];
+    await for (final entity in (await root(profile)).list(followLinks: false)) {
+      if (entity is! Directory ||
+          !entity.uri.pathSegments
+              .where((s) => s.isNotEmpty)
+              .last
+              .startsWith('receive-')) {
+        continue;
+      }
+      try {
+        final data = jsonDecode(
+          await File('${entity.path}/intent.json').readAsString(),
+        );
+        result.add(
+          ReceiveJournal._(entity, Map<String, dynamic>.from(data as Map)),
+        );
+      } catch (error) {
+        // An unreadable intent is not permission to delete potentially saved data.
+        debugPrint(
+          'Could not read receive recovery intent: ${error.runtimeType}',
+        );
+      }
+    }
+    return result;
+  }
+
+  Future<void> _write(String name, Object value) async {
+    final temporary = File('${directory.path}/$name.tmp');
+    await temporary.writeAsString(jsonEncode(value), flush: true);
+    await temporary.rename('${directory.path}/$name');
+  }
+
+  Future<void> recordPublished(List<SavedReceivedFile> files) =>
+      _write('published.json', [
+        for (final file in files)
+          {'path': file.reference, 'name': file.name, 'size': file.size},
+      ]);
+
+  Future<void> recordCancelled() => _write('cancelled', true);
+
+  Future<bool> get hasCompletion => File(completionPath).exists();
+
+  /// Verifies the exact paths and contents Rust committed, not merely file existence.
+  Future<List<SavedReceivedFile>> verifiedFiles() async {
+    final values =
+        jsonDecode(await File(completionPath).readAsString()) as List;
+    if (values.length != count || count < 1 || count > 100) {
+      throw const FormatException('Incomplete receive marker');
+    }
+    final files = <SavedReceivedFile>[];
+    final seen = <String>{};
+    for (final value in values) {
+      final map = value as Map;
+      final path = map['path'] as String;
+      final size = map['size'] as int;
+      final file = File(path);
+      if (!file.isAbsolute ||
+          file.parent.absolute.uri.normalizePath() !=
+              Directory(destination).absolute.uri.normalizePath() ||
+          !seen.add(path) ||
+          size < 0 ||
+          await FileSystemEntity.type(path, followLinks: false) !=
+              FileSystemEntityType.file ||
+          await file.length() != size ||
+          (await crypto.sha256.bind(file.openRead()).first).toString() !=
+              map['sha256']) {
+        throw const FormatException(
+          'Received data no longer matches completion marker',
+        );
+      }
+      files.add(
+        SavedReceivedFile(
+          reference: path,
+          name: file.uri.pathSegments.last,
+          size: size,
+        ),
+      );
+    }
+    return files;
+  }
+
+  Future<List<SavedReceivedFile>?> publishedFiles(
+    ReceivedStorage storage,
+  ) async {
+    if (!await _published.exists()) return null;
+    final values = jsonDecode(await _published.readAsString()) as List;
+    if (values.length != count)
+      throw const FormatException('Incomplete receive publication');
+    final files = <SavedReceivedFile>[];
+    for (final value in values) {
+      final map = value as Map;
+      final file = SavedReceivedFile(
+        reference: map['path'] as String,
+        name: map['name'] as String,
+        size: map['size'] as int,
+      );
+      if (!await storage.exists(file.reference)) return null;
+      files.add(file);
+    }
+    return files;
+  }
+
+  Future<bool> discardIfUncommitted() async {
+    if (!await _cancelled.exists() &&
+        (await hasCompletion || await _published.exists()))
+      return false;
+    await finish(removeStaging: true);
+    return true;
+  }
+
+  Future<void> finish({bool removeStaging = false}) async {
+    if (removeStaging && ownsStaging) {
+      final staging = _ownedStaging;
+      if (await staging.exists()) await staging.delete(recursive: true);
+    }
+    if (await directory.exists()) await directory.delete(recursive: true);
+  }
+}

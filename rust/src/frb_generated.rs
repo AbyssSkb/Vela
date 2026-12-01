@@ -476,6 +476,7 @@ fn wire__crate__api__node__IncomingRequest_receive_file_impl(
             let api_job = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TransferJob>,
             >>::sse_decode(&mut deserializer);
+            let api_completion_path = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
@@ -511,6 +512,7 @@ fn wire__crate__api__node__IncomingRequest_receive_file_impl(
                             &*api_that_guard,
                             api_directory,
                             &*api_job_guard,
+                            api_completion_path,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -550,6 +552,7 @@ fn wire__crate__api__node__IncomingRequest_receive_files_impl(
             let api_job = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<TransferJob>,
             >>::sse_decode(&mut deserializer);
+            let api_completion_path = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
@@ -585,6 +588,7 @@ fn wire__crate__api__node__IncomingRequest_receive_files_impl(
                             &*api_that_guard,
                             api_directory,
                             &*api_job_guard,
+                            api_completion_path,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)

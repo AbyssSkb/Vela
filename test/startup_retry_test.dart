@@ -114,12 +114,20 @@ void main() {
         }
         if (scenario == 'disposed') await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 1));
-        if (scenario == 'retry') await waitFor(tester, () => home.node != null);
+        if (scenario == 'retry') {
+          await waitFor(
+            tester,
+            () => home.node != null && home.prefs != null && home.error == null,
+          );
+        }
         expect(api.starts, scenario == 'retry' ? 2 : 1);
         if (scenario == 'disabled') {
           await tester.tap(find.text('Retry'));
           await tester.pump();
-          await waitFor(tester, () => home.node != null);
+          await waitFor(
+            tester,
+            () => home.node != null && home.prefs != null && home.error == null,
+          );
         }
         if (scenario != 'disposed') {
           expect(home.node, same(node));

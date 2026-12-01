@@ -25,6 +25,7 @@ class TransferRecord {
     this.size,
     this.preview,
     this.batchId,
+    this.receiveId,
   });
   final String name, peer;
   final HistoryKind kind;
@@ -32,6 +33,7 @@ class TransferRecord {
   final bool received;
   final String? fileReference, preview;
   final String? batchId;
+  final String? receiveId;
   final int? size;
 
   Map<String, Object?> toJson() => {
@@ -44,6 +46,7 @@ class TransferRecord {
     'size': size,
     'preview': preview,
     if (batchId != null) 'batchId': batchId,
+    if (receiveId != null) 'receiveId': receiveId,
   };
   static List<TransferRecord> decode(String? raw) {
     if (raw == null) return [];
@@ -63,6 +66,7 @@ class TransferRecord {
               size: item['size'] as int?,
               preview: item['preview'] as String?,
               batchId: item['batchId'] as String?,
+              receiveId: item['receiveId'] as String?,
             ),
           );
         } catch (_) {

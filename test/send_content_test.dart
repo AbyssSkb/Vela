@@ -225,7 +225,10 @@ void main() {
           ),
         );
         final dynamic home = tester.state(find.byType(HomePage));
-        await waitForHome(tester, () => home.node != null);
+        await waitForHome(
+          tester,
+          () => home.node != null && home.prefs != null,
+        );
         final file = File('${directory.path}/Report.txt');
         file.writeAsStringSync('report');
         final messenger = tester.binding.defaultBinaryMessenger;

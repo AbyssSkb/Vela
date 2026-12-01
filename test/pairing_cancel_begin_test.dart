@@ -209,7 +209,7 @@ void main() {
         ),
       );
       final dynamic home = tester.state(find.byType(HomePage));
-      await waitUntil(() => home.node != null);
+      await waitUntil(() => home.node != null && home.prefs != null);
       await tester.tap(find.byKey(const ValueKey('add-device')));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.enterText(find.byKey(const ValueKey('peer-id')), peerId);

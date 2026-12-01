@@ -13,6 +13,8 @@ import android.webkit.MimeTypeMap
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
+internal class ReceivedSaveCancelled(cause: Exception) : Exception("save cancelled", cause)
+
 class ReceivedStorage(private val context: Context) {
     private val resolver = context.contentResolver
     private val prefs = context.getSharedPreferences("vela_received_storage", Context.MODE_PRIVATE)
@@ -176,10 +178,17 @@ class ReceivedStorage(private val context: Context) {
                 )
             return results
         } catch (e: Exception) {
+            var rolledBack = true
             for (uri in createdUris) try {
-                delete(uri)
-            } catch (_: Exception) {}
-            for (file in createdFiles) file.delete()
+                if (!delete(uri)) rolledBack = false
+            } catch (_: Exception) {
+                rolledBack = false
+            }
+            for (file in createdFiles) {
+                if (file.exists() && !file.delete()) rolledBack = false
+            }
+            if (cancelled.get() && rolledBack) throw ReceivedSaveCancelled(e)
+            if (!rolledBack) android.util.Log.w("Vela", "Could not fully roll back received files")
             throw e
         }
     }

@@ -96,7 +96,7 @@ class AppChannels(private val context: VelaApplication) {
             } catch (e: Exception) {
                 main.post {
                     saving = false
-                    result.error(if (cancelled.get()) "cancelled" else "storage", e.message, null)
+                    result.error(if (e is ReceivedSaveCancelled) "cancelled" else "storage", e.message, null)
                 }
             }
         }
