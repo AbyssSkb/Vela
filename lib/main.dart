@@ -522,7 +522,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           await preferences.reload();
           await _backgroundPresenceChanged();
           await _refreshBackgroundAvailability();
-          return;
+          return null;
         }
         if (call.method == 'shutdown' && DesktopPlatform.isDesktop) {
           shuttingDown = true;
@@ -545,7 +545,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             }
             presenceController.reset();
             await runtime.close();
-            return;
+            return null;
           } catch (_) {
             shuttingDown = false;
             if (mounted && node == null) unawaited(_startNode());
@@ -611,6 +611,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             );
           }
         }
+        return null;
       });
     }
     if (Platform.isAndroid || Platform.isMacOS) {

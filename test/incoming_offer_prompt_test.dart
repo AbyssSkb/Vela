@@ -48,6 +48,7 @@ void main() {
       final messenger = tester.binding.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(channel, (call) async {
         messages.add(call);
+        return null;
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       late BuildContext home;
