@@ -9,6 +9,7 @@
 #include <string>
 
 #include "desktop_entry.h"
+#include "updater.h"
 #include "../../shared/desktop/tray_activity.h"
 
 namespace {
@@ -392,6 +393,7 @@ class DesktopIntegration {
       if (arguments != nullptr &&
           fl_value_get_type(arguments) == FL_VALUE_TYPE_STRING) {
         self->node_status_ = fl_value_get_string(arguments);
+        if (self->node_status_ == "ready") vela_update_startup_progress(false, true);
         self->UpdateIndicator();
       }
     } else if (strcmp(method, "setTransferring") == 0 ||

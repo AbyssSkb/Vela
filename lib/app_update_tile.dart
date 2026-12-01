@@ -88,7 +88,10 @@ class AppUpdateTile extends StatelessWidget {
               ? _updateBusyMessage(zh)
               : controller.availableVersion,
         AppUpdateState.installing => text('Installing…', '安装中…'),
-        AppUpdateState.error => t.appUpdateFailed,
+        AppUpdateState.error =>
+          controller.errorCode == 'rolled_back'
+              ? text('Previous version restored', '已恢复上一版本')
+              : t.appUpdateFailed,
       };
       final value = status == null
           ? null

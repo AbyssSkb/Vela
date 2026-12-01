@@ -2,6 +2,8 @@
 
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -17,6 +19,7 @@ struct UpdateState {
   GApplication* application;
   bool busy = true;
   bool installing = false;
+  bool rolled_back = g_strcmp0(g_getenv("VELA_UPDATE_ROLLED_BACK"), "1") == 0;
 };
 
 struct PendingInstall {
@@ -178,7 +181,7 @@ static void prepared(GObject* source, GAsyncResult* result, gpointer user_data) 
   const gchar* arguments[] = {
       pending->helper.c_str(), pending->target.c_str(), pending->staged.c_str(),
       pending->backup.c_str(), pending->checksum.c_str(), pid.c_str(),
-      device.c_str(), inode.c_str(), nullptr};
+      device.c_str(), inode.c_str(), "30000", nullptr};
   g_autofree gchar* directory = g_path_get_dirname(pending->target.c_str());
   if (!g_spawn_async(directory, const_cast<gchar**>(arguments), nullptr,
                      G_SPAWN_DEFAULT, nullptr, nullptr, nullptr, &failure)) {
@@ -221,6 +224,10 @@ static void handle(FlMethodChannel*, FlMethodCall* call, gpointer user_data) {
     state->busy = !value || fl_value_get_type(value) != FL_VALUE_TYPE_BOOL ||
                   fl_value_get_bool(value);
     fl_method_call_respond_success(call, nullptr, nullptr);
+  } else if (strcmp(method, "takeRollback") == 0) {
+    g_autoptr(FlValue) value = fl_value_new_bool(state->rolled_back);
+    state->rolled_back = false;
+    fl_method_call_respond_success(call, value, nullptr);
   } else if (strcmp(method, "getUpdateDirectory") == 0) {
     std::string directory = update_directory();
     if (directory.empty()) error(call, "read_only", "Cannot create Vela's update cache");
@@ -275,4 +282,26 @@ void vela_update_register(FlBinaryMessenger* messenger, GApplication* applicatio
       new std::shared_ptr<UpdateState>(state), [](gpointer pointer) {
         delete static_cast<std::shared_ptr<UpdateState>*>(pointer);
       });
+}
+
+void vela_update_startup_progress(bool first_frame, bool node_ready) {
+  static bool rendered = false, ready = false, confirmed = false;
+  rendered = rendered || first_frame;
+  ready = ready || node_ready;
+  if (!rendered || !ready || confirmed) return;
+  confirmed = true;
+  const char* path = g_getenv("VELA_UPDATE_READY_SOCKET");
+  if (!path) return;
+  struct sockaddr_un address{};
+  if (strlen(path) < sizeof(address.sun_path)) {
+    address.sun_family = AF_UNIX;
+    strcpy(address.sun_path, path);
+    int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (fd >= 0) {
+      const char confirmation = '1';
+      sendto(fd, &confirmation, 1, MSG_NOSIGNAL,
+             reinterpret_cast<sockaddr*>(&address), sizeof(address));
+      close(fd);
+    }
+  }
 }
