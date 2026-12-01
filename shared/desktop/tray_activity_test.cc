@@ -1,4 +1,5 @@
 #include "tray_activity.h"
+#include "shutdown_request.h"
 
 using vela::TrayActivity;
 using Status = TrayActivity::Status;
@@ -31,3 +32,32 @@ constexpr bool CompletionLastsUntilFocusOrAnotherTransfer() {
 
 static_assert(RequestTakesPriorityAndRestoresTransfer(), "Incoming request priority");
 static_assert(CompletionLastsUntilFocusOrAnotherTransfer(), "Completion lifecycle");
+
+constexpr bool ShutdownFailureAllowsRetryAndRejectsStaleReplies() {
+  using Request = vela::ShutdownRequest;
+  Request shutdown;
+  if (shutdown.Start(false) != Request::Begin::kStart) return false;
+  const auto old = shutdown.generation();
+  if (shutdown.Start(false) != Request::Begin::kIgnore ||
+      shutdown.Reply(old, false) != Request::Resolution::kReopen) return false;
+  if (shutdown.Start(false) != Request::Begin::kStart ||
+      shutdown.Reply(old, true) != Request::Resolution::kIgnore) return false;
+  return shutdown.Timeout() == Request::Resolution::kQuit &&
+      shutdown.finished() &&
+      shutdown.Reply(shutdown.generation(), false) == Request::Resolution::kIgnore;
+}
+
+constexpr bool SystemShutdownEscalatesAnExistingRequest() {
+  using Request = vela::ShutdownRequest;
+  Request shutdown;
+  if (shutdown.Start(false) != Request::Begin::kStart ||
+      shutdown.deadline_ms() != 10000) return false;
+  const auto generation = shutdown.generation();
+  return shutdown.Start(true) == Request::Begin::kEscalate &&
+      shutdown.deadline_ms() == 2000 && shutdown.generation() == generation &&
+      shutdown.Reply(generation, false) == Request::Resolution::kQuit &&
+      shutdown.Start(false) == Request::Begin::kIgnore;
+}
+
+static_assert(ShutdownFailureAllowsRetryAndRejectsStaleReplies(), "Shutdown retry and timeout");
+static_assert(SystemShutdownEscalatesAnExistingRequest(), "System shutdown escalation");

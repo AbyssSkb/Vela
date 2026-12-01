@@ -7,6 +7,7 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <string>
 
 #include "clipboard_files.h"
@@ -14,8 +15,20 @@
 #include "desktop_entry.h"
 #include "updater.h"
 #include "../../shared/desktop/tray_activity.h"
+#include "../../shared/desktop/shutdown_request.h"
 
 namespace {
+
+constexpr char kDesktopIntegrationKey[] = "vela-desktop";
+
+struct ShutdownReply {
+  ShutdownReply(GtkApplication* app, unsigned generation) : generation(generation) {
+    g_weak_ref_init(&application, G_OBJECT(app));
+  }
+  ~ShutdownReply() { g_weak_ref_clear(&application); }
+  GWeakRef application;
+  unsigned generation;
+};
 
 class DesktopIntegration {
  public:
@@ -71,7 +84,12 @@ class DesktopIntegration {
           system_bus_, "org.freedesktop.login1", "org.freedesktop.login1.Manager",
           "PrepareForSleep", "/org/freedesktop/login1", nullptr,
           G_DBUS_SIGNAL_FLAGS_NONE, PrepareForSleep, this, nullptr);
+      shutdown_subscription_ = g_dbus_connection_signal_subscribe(
+          system_bus_, "org.freedesktop.login1", "org.freedesktop.login1.Manager",
+          "PrepareForShutdown", "/org/freedesktop/login1", nullptr,
+          G_DBUS_SIGNAL_FLAGS_NONE, PrepareForShutdown, this, nullptr);
     }
+    g_signal_connect(application_, "query-end", G_CALLBACK(QueryEnd), this);
     notify_init("Vela");
   }
 
@@ -84,6 +102,11 @@ class DesktopIntegration {
     if (sleep_subscription_ != 0) {
       g_dbus_connection_signal_unsubscribe(system_bus_, sleep_subscription_);
     }
+    if (shutdown_subscription_ != 0) {
+      g_dbus_connection_signal_unsubscribe(system_bus_, shutdown_subscription_);
+    }
+    if (shutdown_timeout_ != 0) g_source_remove(shutdown_timeout_);
+    g_signal_handlers_disconnect_by_data(application_, this);
     if (window_ != nullptr) {
       g_signal_handlers_disconnect_by_data(window_, this);
       g_object_remove_weak_pointer(G_OBJECT(window_),
@@ -113,8 +136,10 @@ class DesktopIntegration {
   GNetworkMonitor* network_ = nullptr;
   GDBusConnection* system_bus_ = nullptr;
   guint sleep_subscription_ = 0;
+  guint shutdown_subscription_ = 0;
+  guint shutdown_timeout_ = 0;
   bool background_enabled_ = true;
-  bool quitting_ = false;
+  vela::ShutdownRequest shutdown_;
   vela::TrayActivity activity_;
   std::string node_status_ = "Starting";
   std::string incoming_label_ = "Incoming transfer";
@@ -163,31 +188,58 @@ class DesktopIntegration {
     self->Event("visible");
   }
 
-  static void Quit(DesktopIntegration* self) {
-    if (self->quitting_) return;
-    self->quitting_ = true;
-    fl_method_channel_invoke_method(
-        self->background_, "shutdown", nullptr, nullptr,
-        [](GObject* object, GAsyncResult* result, gpointer data) {
+  static void Quit(DesktopIntegration* self) { self->RequestQuit(false); }
+
+  void RequestQuit(bool system) {
+    const auto begin = shutdown_.Start(system);
+    if (begin == vela::ShutdownRequest::Begin::kIgnore) return;
+    if (shutdown_timeout_ != 0) g_source_remove(shutdown_timeout_);
+    shutdown_timeout_ = g_timeout_add(
+        shutdown_.deadline_ms(),
+        [](gpointer data) -> gboolean {
           auto* self = static_cast<DesktopIntegration*>(data);
+          self->shutdown_timeout_ = 0;
+          g_warning("Vela shutdown deadline expired");
+          self->FinishQuit(self->shutdown_.Timeout());
+          return G_SOURCE_REMOVE;
+        },
+        this);
+    if (begin == vela::ShutdownRequest::Begin::kEscalate) return;
+    fl_method_channel_invoke_method(
+        background_, "shutdown", nullptr, nullptr,
+        [](GObject* object, GAsyncResult* result, gpointer data) {
+          std::unique_ptr<ShutdownReply> reply(static_cast<ShutdownReply*>(data));
           g_autoptr(GError) error = nullptr;
           g_autoptr(FlMethodResponse) response =
               fl_method_channel_invoke_method_finish(FL_METHOD_CHANNEL(object),
                                                      result, &error);
-          if (response != nullptr && FL_IS_METHOD_SUCCESS_RESPONSE(response)) {
-            g_application_quit(G_APPLICATION(self->application_));
-          } else {
-            self->quitting_ = false;
-            Show(self);
-            g_warning("Vela could not finish shutdown");
-          }
+          g_autoptr(GObject) app = static_cast<GObject*>(g_weak_ref_get(&reply->application));
+          if (app == nullptr) return;
+          auto* self = static_cast<DesktopIntegration*>(g_object_get_data(app, kDesktopIntegrationKey));
+          if (self == nullptr) return;
+          self->FinishQuit(self->shutdown_.Reply(
+              reply->generation, response != nullptr && FL_IS_METHOD_SUCCESS_RESPONSE(response)));
         },
-        self);
+        new ShutdownReply(application_, shutdown_.generation()));
+  }
+
+  void FinishQuit(vela::ShutdownRequest::Resolution resolution) {
+    if (resolution == vela::ShutdownRequest::Resolution::kIgnore) return;
+    if (shutdown_timeout_ != 0) {
+      g_source_remove(shutdown_timeout_);
+      shutdown_timeout_ = 0;
+    }
+    if (resolution == vela::ShutdownRequest::Resolution::kQuit) {
+      g_application_quit(G_APPLICATION(application_));
+    } else {
+      g_warning("Vela could not finish shutdown");
+      Show(this);
+    }
   }
 
   static gboolean DeleteWindow(GtkWidget*, GdkEvent*, gpointer data) {
     auto* self = static_cast<DesktopIntegration*>(data);
-    if (self->background_enabled_ && self->TrayAvailable()) {
+    if (!self->shutdown_.pending() && self->background_enabled_ && self->TrayAvailable()) {
       gtk_widget_hide(GTK_WIDGET(self->window_));
     } else {
       Quit(self);
@@ -229,6 +281,18 @@ class DesktopIntegration {
     gboolean sleeping = FALSE;
     g_variant_get(parameters, "(b)", &sleeping);
     if (!sleeping) static_cast<DesktopIntegration*>(data)->Event("systemWake");
+  }
+
+  static void PrepareForShutdown(GDBusConnection*, const gchar*, const gchar*,
+                                  const gchar*, const gchar*, GVariant* parameters,
+                                  gpointer data) {
+    gboolean shutting_down = FALSE;
+    g_variant_get(parameters, "(b)", &shutting_down);
+    if (shutting_down) static_cast<DesktopIntegration*>(data)->RequestQuit(true);
+  }
+
+  static void QueryEnd(GtkApplication*, gpointer data) {
+    static_cast<DesktopIntegration*>(data)->RequestQuit(true);
   }
 
   static std::string AutostartPath() {
@@ -616,7 +680,7 @@ class DesktopIntegration {
 void vela_desktop_register(FlBinaryMessenger* messenger,
                            GtkApplication* application, GtkWindow* window) {
   auto* integration = new DesktopIntegration(messenger, application, window);
-  g_object_set_data_full(G_OBJECT(application), "vela-desktop", integration,
+  g_object_set_data_full(G_OBJECT(application), kDesktopIntegrationKey, integration,
                         [](gpointer data) {
                           delete static_cast<DesktopIntegration*>(data);
                         });

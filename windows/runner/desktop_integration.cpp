@@ -25,6 +25,7 @@ using flutter::EncodableValue;
 constexpr UINT kTrayMessage = WM_APP + 21;
 constexpr UINT kNetworkMessage = WM_APP + 22;
 constexpr UINT kShutdownFinished = WM_APP + 23;
+constexpr UINT_PTR kShutdownTimerBase = 0x56450000;
 constexpr UINT kShowCommand = 1;
 constexpr UINT kQuitCommand = 2;
 constexpr wchar_t kRunKey[] =
@@ -130,6 +131,7 @@ DesktopIntegration::DesktopIntegration(HWND window,
 }
 
 DesktopIntegration::~DesktopIntegration() {
+  if (shutdown_timer_ != 0) KillTimer(window_, shutdown_timer_);
   background_->SetMethodCallHandler(nullptr);
   files_->SetMethodCallHandler(nullptr);
   clipboard_->SetMethodCallHandler(nullptr);
@@ -196,29 +198,52 @@ void DesktopIntegration::ShowWindow() {
   Emit("visible");
 }
 
-void DesktopIntegration::RequestQuit() {
-  if (quitting_) return;
-  quitting_ = true;
+void DesktopIntegration::RequestQuit(bool system) {
+  const auto begin = shutdown_.Start(system);
+  if (begin == vela::ShutdownRequest::Begin::kIgnore) return;
+  if (begin == vela::ShutdownRequest::Begin::kStart) {
+    shutdown_timer_ = kShutdownTimerBase + shutdown_.generation();
+  }
+  if (SetTimer(window_, shutdown_timer_, shutdown_.deadline_ms(), nullptr) == 0) {
+    OutputDebugStringW(L"Vela could not schedule shutdown deadline\n");
+    FinishQuit(shutdown_.Timeout());
+    return;
+  }
+  if (begin == vela::ShutdownRequest::Begin::kEscalate) return;
   const HWND window = window_;
-  const auto finished = [window]() {
-    PostMessageW(window, kShutdownFinished, 0, 0);
+  const unsigned generation = shutdown_.generation();
+  const auto finished = [window, generation](bool success) {
+    PostMessageW(window, kShutdownFinished, generation, success);
   };
   background_->InvokeMethod(
       "shutdown", nullptr,
       std::make_unique<flutter::MethodResultFunctions<EncodableValue>>(
-          [finished](const EncodableValue*) { finished(); },
-          [this](const std::string&, const std::string&, const EncodableValue*) {
-            quitting_ = false;
-            ShowWindow();
+          [finished](const EncodableValue*) { finished(true); },
+          [finished](const std::string&, const std::string&, const EncodableValue*) {
+            finished(false);
           },
-          finished));
+          [finished]() { finished(true); }));
+}
+
+void DesktopIntegration::FinishQuit(vela::ShutdownRequest::Resolution resolution) {
+  if (resolution == vela::ShutdownRequest::Resolution::kIgnore) return;
+  if (shutdown_timer_ != 0) {
+    KillTimer(window_, shutdown_timer_);
+    shutdown_timer_ = 0;
+  }
+  if (resolution == vela::ShutdownRequest::Resolution::kQuit) {
+    PostMessageW(window_, WM_CLOSE, 0, 0);
+  } else {
+    OutputDebugStringW(L"Vela could not finish shutdown\n");
+    ShowWindow();
+  }
 }
 
 void DesktopIntegration::ShowMenu() {
   const HMENU menu = CreatePopupMenu();
   if (!menu) return;
   AppendMenuW(menu, MF_STRING, kShowCommand, open_label_.c_str());
-  AppendMenuW(menu, MF_STRING | (quitting_ ? MF_GRAYED : 0), kQuitCommand,
+  AppendMenuW(menu, MF_STRING | (shutdown_.pending() ? MF_GRAYED : 0), kQuitCommand,
               quit_label_.c_str());
   POINT point{};
   GetCursorPos(&point);
@@ -241,8 +266,8 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message,
   }
   switch (message) {
     case WM_CLOSE:
-      if (shutdown_complete_) return std::nullopt;
-      if (background_enabled_ && tray_available_ && !quitting_) {
+      if (shutdown_.finished()) return std::nullopt;
+      if (background_enabled_ && tray_available_ && !shutdown_.pending()) {
         ::ShowWindow(window_, SW_HIDE);
         Emit("hidden");
       } else {
@@ -250,8 +275,18 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message,
       }
       return 0;
     case kShutdownFinished:
-      shutdown_complete_ = true;
-      PostMessageW(window_, WM_CLOSE, 0, 0);
+      FinishQuit(shutdown_.Reply(static_cast<unsigned>(wparam), lparam != 0));
+      return 0;
+    case WM_TIMER:
+      if (wparam != shutdown_timer_ || shutdown_timer_ == 0) break;
+      OutputDebugStringW(L"Vela shutdown deadline expired\n");
+      FinishQuit(shutdown_.Timeout());
+      return 0;
+    case WM_QUERYENDSESSION:
+      // Do not start quitting until the system confirms that shutdown proceeds.
+      return TRUE;
+    case WM_ENDSESSION:
+      if (wparam != FALSE) RequestQuit(true);
       return 0;
     case kTrayMessage:
       if (LOWORD(lparam) == NIN_SELECT || LOWORD(lparam) == NIN_KEYSELECT ||
