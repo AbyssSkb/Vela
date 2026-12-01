@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "resource.h"
+#include "clipboard.h"
 
 namespace {
 using flutter::EncodableMap;
@@ -116,6 +117,11 @@ DesktopIntegration::DesktopIntegration(HWND window,
   files_->SetMethodCallHandler([this](const auto& call, auto result) {
     HandleFiles(call, std::move(result));
   });
+  clipboard_ = std::make_unique<flutter::MethodChannel<EncodableValue>>(
+      messenger, "vela/clipboard", &flutter::StandardMethodCodec::GetInstance());
+  clipboard_->SetMethodCallHandler([this](const auto& call, auto result) {
+    HandleClipboard(call, std::move(result));
+  });
   AddTray();
   NotifyIpInterfaceChange(AF_UNSPEC, InterfaceChanged, window_, FALSE,
                           &network_change_);
@@ -126,6 +132,7 @@ DesktopIntegration::DesktopIntegration(HWND window,
 DesktopIntegration::~DesktopIntegration() {
   background_->SetMethodCallHandler(nullptr);
   files_->SetMethodCallHandler(nullptr);
+  clipboard_->SetMethodCallHandler(nullptr);
   if (network_change_) CancelMibChangeNotify2(network_change_);
   if (address_change_) CancelMibChangeNotify2(address_change_);
   auto data = TrayData(window_);
@@ -476,4 +483,41 @@ void DesktopIntegration::HandleFiles(
   } else {
     result->NotImplemented();
   }
+}
+
+void DesktopIntegration::HandleClipboard(
+    const flutter::MethodCall<EncodableValue>& call,
+    std::unique_ptr<flutter::MethodResult<EncodableValue>> result) {
+  const auto* map = call.arguments() ? std::get_if<EncodableMap>(call.arguments()) : nullptr;
+  bool written = false;
+  if (call.method_name() == "writeFiles") {
+    std::vector<std::wstring> paths;
+    if (map) {
+      const auto entry = map->find(EncodableValue("paths"));
+      if (entry != map->end()) {
+        if (const auto* files = std::get_if<flutter::EncodableList>(&entry->second)) {
+          paths.reserve(files->size());
+          for (const auto& file : *files) {
+            const auto* path = std::get_if<std::string>(&file);
+            paths.push_back(path ? Wide(*path) : std::wstring());
+          }
+        }
+      }
+    }
+    written = vela::WriteClipboardFiles(window_, paths);
+  } else if (call.method_name() == "writeImage") {
+    if (map) {
+      const auto entry = map->find(EncodableValue("bytes"));
+      if (entry != map->end()) {
+        if (const auto* bytes = std::get_if<std::vector<uint8_t>>(&entry->second)) {
+          written = vela::WriteClipboardImage(window_, *bytes);
+        }
+      }
+    }
+  } else {
+    result->NotImplemented();
+    return;
+  }
+  if (written) result->Success();
+  else result->Error("clipboard", "Could not write to the Windows clipboard");
 }

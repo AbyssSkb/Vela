@@ -32,12 +32,12 @@ class PlatformClipboard {
       ? channel.invokeMethod<void>('writeText', {'text': text})
       : Clipboard.setData(ClipboardData(text: text));
 
-  Future<void> writeImage(Uint8List image) => _os == 'linux'
+  Future<void> writeImage(Uint8List image) => _os == 'linux' || _os == 'windows'
       ? channel.invokeMethod<void>('writeImage', {'bytes': image})
       : Pasteboard.writeImage(image);
 
   Future<void> writeFiles(List<String> references) async {
-    if (_usesDocumentProvider) {
+    if (_usesDocumentProvider || _os == 'windows') {
       await channel.invokeMethod<void>('writeFiles', {'paths': references});
     } else if (!await Pasteboard.writeFiles(references)) {
       throw StateError('Clipboard rejected received files');
