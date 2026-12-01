@@ -23,20 +23,11 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.UUID
-import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : FlutterActivity() {
-    private val executor = Executors.newSingleThreadExecutor()
-    private var pendingExport: Pair<File, MethodChannel.Result>? = null
-    private var exportPreparing = false
-    private var pendingDirectory: MethodChannel.Result? = null
-    private var pendingFolderPick: MethodChannel.Result? = null
-    private var pendingSave: Pair<List<String>, MethodChannel.Result>? = null
-    private val saveCancelled = AtomicBoolean(false)
+    private val requests get() = app.activityRequests
     private val app get() = application as VelaApplication
     private val receivedStorage get() = app.channels.storage
-    private var pendingMedia: MethodChannel.Result? = null
     private val mediaPicker = ActivityResultContracts.PickMultipleVisualMedia(100)
     private val pendingShares = ArrayDeque<Map<String, Any>>()
 
@@ -84,16 +75,14 @@ class MainActivity : FlutterActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (app.channels.onUpdateActivityResult(requestCode, resultCode)) return
         if (requestCode == 7106) {
-            val result = pendingFolderPick ?: return
-            pendingFolderPick = null
+            val result = requests.takeFolderPick() ?: return
             val uri = data?.data
             if (resultCode != RESULT_OK || uri == null) result.success(null)
             else result.success(uri.toString())
             return
         }
         if (requestCode == 7105) {
-            val result = pendingDirectory ?: return
-            pendingDirectory = null
+            val result = requests.takeDirectory() ?: return
             val uri = data?.data
             if (resultCode != RESULT_OK || uri == null) {
                 result.success(false)
@@ -116,21 +105,19 @@ class MainActivity : FlutterActivity() {
             return
         }
         if (requestCode == 7103) {
-            val result = pendingMedia ?: return
-            pendingMedia = null
+            val result = requests.takeMedia() ?: return
             result.success(mediaPicker.parseResult(resultCode, data).map { it.toString() })
             return
         }
         if (requestCode != 7102) return
-        val (file, result) = pendingExport ?: return
-        pendingExport = null
+        val (file, result) = requests.takeExport() ?: return
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) {
             file.parentFile?.deleteRecursively()
             result.success(false)
             return
         }
-        executor.execute {
+        requests.executor.execute {
             try {
                 contentResolver.openOutputStream(uri)?.use { output ->
                     file.inputStream().use { input -> input.copyTo(output) }
@@ -151,17 +138,16 @@ class MainActivity : FlutterActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 7104) {
-            val (paths, result) = pendingSave ?: return
-            pendingSave = null
+            val (paths, result) = requests.takeSave() ?: return
             if (
                 grantResults.isNotEmpty() &&
                     grantResults.all { it == PackageManager.PERMISSION_GRANTED } &&
-                    !saveCancelled.get()
+                    !requests.saveCancelled
             )
                 startSaving(paths, result)
             else
                 result.error(
-                    if (saveCancelled.get()) "cancelled" else "storage",
+                    if (requests.saveCancelled) "cancelled" else "storage",
                     "Storage access was not granted",
                     null,
                 )
@@ -281,11 +267,11 @@ class MainActivity : FlutterActivity() {
 
     fun handleFilesCall(call: MethodCall, result: MethodChannel.Result) {
         if (call.method == "pickFolder") {
-            if (pendingFolderPick != null) {
+            if (requests.pendingFolderPick != null) {
                 result.error("picker", "Selection already in progress", null)
                 return
             }
-            pendingFolderPick = result
+            requests.pendingFolderPick = result
             try {
                 val flags =
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or
@@ -295,17 +281,17 @@ class MainActivity : FlutterActivity() {
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(flags)
                 @Suppress("DEPRECATION") startActivityForResult(intent, 7106)
             } catch (e: Exception) {
-                pendingFolderPick = null
+                requests.takeFolderPick()
                 result.error("picker", e.message, null)
             }
             return
         }
         if (call.method == "pickMedia") {
-            if (pendingMedia != null) {
+            if (requests.pendingMedia != null) {
                 result.error("picker", "Selection already in progress", null)
                 return
             }
-            pendingMedia = result
+            requests.pendingMedia = result
             try {
                 val request =
                     PickVisualMediaRequest.Builder()
@@ -314,7 +300,7 @@ class MainActivity : FlutterActivity() {
                 @Suppress("DEPRECATION")
                 startActivityForResult(mediaPicker.createIntent(this, request), 7103)
             } catch (e: Exception) {
-                pendingMedia = null
+                requests.takeMedia()
                 result.error("picker", e.message, null)
             }
             return
@@ -369,12 +355,12 @@ class MainActivity : FlutterActivity() {
                 ?.substringAfterLast('/')
                 ?.substringAfterLast('\\')
                 ?.takeIf { it.isNotBlank() } ?: "file"
-        if (path == null || pendingExport != null || exportPreparing) {
+        if (path == null || requests.pendingExport != null || requests.exportPreparing != null) {
             result.error("export", "File unavailable", null)
             return
         }
-        exportPreparing = true
-        executor.execute {
+        requests.exportPreparing = result
+        requests.executor.execute {
             val directory = File(cacheDir, "exports/${UUID.randomUUID()}")
             val snapshot = File(directory, name)
             try {
@@ -383,7 +369,10 @@ class MainActivity : FlutterActivity() {
                     snapshot.outputStream().use { output -> input.copyTo(output) }
                 } ?: error("Cannot read file")
                 runOnUiThread {
-                    exportPreparing = false
+                    if (!requests.finishPreparation(result)) {
+                        directory.deleteRecursively()
+                        return@runOnUiThread
+                    }
                     val type =
                         MimeTypeMap.getSingleton()
                             .getMimeTypeFromExtension(snapshot.extension.lowercase())
@@ -393,11 +382,13 @@ class MainActivity : FlutterActivity() {
                             .addCategory(Intent.CATEGORY_OPENABLE)
                             .setType(type)
                             .putExtra(Intent.EXTRA_TITLE, name)
-                    pendingExport = snapshot to result
                     try {
-                        @Suppress("DEPRECATION") startActivityForResult(intent, 7102)
+                        val activity = app.currentActivity?.takeUnless { it.isFinishing || it.isDestroyed }
+                            ?: error("Open Vela to save the file")
+                        requests.pendingExport = snapshot to result
+                        @Suppress("DEPRECATION") activity.startActivityForResult(intent, 7102)
                     } catch (e: Exception) {
-                        pendingExport = null
+                        requests.takeExport()
                         directory.deleteRecursively()
                         result.error("export", e.message, null)
                     }
@@ -405,8 +396,9 @@ class MainActivity : FlutterActivity() {
             } catch (e: Exception) {
                 directory.deleteRecursively()
                 runOnUiThread {
-                    exportPreparing = false
-                    result.error("export", e.message, null)
+                    if (requests.finishPreparation(result)) {
+                        result.error("export", e.message, null)
+                    }
                 }
             }
         }
@@ -469,7 +461,7 @@ class MainActivity : FlutterActivity() {
                     result.error("storage", e.message, null)
                 }
             "choose" -> {
-                if (pendingDirectory != null) {
+                if (requests.pendingDirectory != null) {
                     result.error("storage", "Selection already in progress", null)
                     return
                 }
@@ -480,11 +472,11 @@ class MainActivity : FlutterActivity() {
                                 Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
                                 Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
                         )
-                pendingDirectory = result
+                requests.pendingDirectory = result
                 try {
                     @Suppress("DEPRECATION") startActivityForResult(intent, 7105)
                 } catch (e: Exception) {
-                    pendingDirectory = null
+                    requests.takeDirectory()
                     result.error("storage", e.message, null)
                 }
             }
@@ -493,7 +485,7 @@ class MainActivity : FlutterActivity() {
     }
 
     fun requestSavePermission(paths: List<String>, result: MethodChannel.Result) {
-        if (pendingSave != null) {
+        if (requests.pendingSave != null) {
             result.error("storage", "Save already in progress", null)
             return
         }
@@ -501,19 +493,20 @@ class MainActivity : FlutterActivity() {
             result.error("storage", "Storage permission required", null)
             return
         }
-        saveCancelled.set(false)
-        pendingSave = paths to result
-        requestPermissions(
-            arrayOf(
-                Manifest.permission.READ_EXTERNAL_STORAGE,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE,
-            ),
-            7104,
-        )
-    }
-
-    fun cancelPendingSave() {
-        saveCancelled.set(true)
+        requests.saveCancelled = false
+        requests.pendingSave = paths to result
+        try {
+            requestPermissions(
+                arrayOf(
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                ),
+                7104,
+            )
+        } catch (e: Exception) {
+            requests.takeSave()
+            result.error("storage", e.message, null)
+        }
     }
 
     fun handleShareCall(call: MethodCall, result: MethodChannel.Result) {
@@ -602,8 +595,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        if (isFinishing && app.currentActivity === this) requests.finishHost()
         app.detachActivity(this)
-        executor.shutdown()
         super.onDestroy()
     }
 }

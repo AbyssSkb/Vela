@@ -104,7 +104,7 @@ class AppChannels(private val context: VelaApplication) {
 
     fun cancelSave() {
         cancelled.set(true)
-        context.currentActivity?.cancelPendingSave()
+        context.activityRequests.saveCancelled = true
     }
 
     fun writeClipboardFiles(paths: List<String>?, result: MethodChannel.Result) {
