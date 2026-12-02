@@ -1,0 +1,78 @@
+name: Android packaged emulator smoke
+run-name: Android emulator smoke for ${{ inputs.run_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Installation packages or Release run containing android-x64
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify source build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.run_id }}
+        run: |
+          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID")
+          jq -e '.conclusion == "success" and (.path == ".github/workflows/build.yml" or .path == ".github/workflows/release.yml")' <<< "$run"
+          printf 'Source commit: `%s`\n\n' "$(jq -r .head_sha <<< "$run")" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run_id }}
+          pattern: '*-android-x64'
+          path: ${{ runner.temp }}/vela-android-smoke
+          merge-multiple: true
+      - name: Install x86_64 emulator image
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdkmanager --install 'system-images;android-35;google_apis;x86_64'
+          avdmanager create avd --force --name vela-smoke --package 'system-images;android-35;google_apis;x86_64' <<< no
+      - name: Run packaged lifecycle and process restart checks
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          packages=("$RUNNER_TEMP"/vela-android-smoke/*-android-x64-test.apk)
+          [[ ${#packages[@]} == 1 ]] || { echo 'Expected exactly one Android x64 test APK' >&2; exit 1; }
+          printf 'APK SHA-256: `%s`\n\n' "$(sha256sum "${packages[0]}" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
+          emulator -avd vela-smoke -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -no-camera-back -no-camera-front -memory 3072 -cores 2 \
+            -accel on > "$RUNNER_TEMP/vela-emulator.log" 2>&1 &
+          emulator_pid=$!
+          cleanup() {
+            adb emu kill >/dev/null 2>&1 || true
+            kill "$emulator_pid" >/dev/null 2>&1 || true
+            wait "$emulator_pid" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          timeout 180 adb wait-for-device
+          deadline=$((SECONDS + 180))
+          until [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; do
+            (( SECONDS < deadline )) || { cat "$RUNNER_TEMP/vela-emulator.log"; exit 1; }
+            sleep 2
+          done
+          adb shell input keyevent 82
+          for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
+            adb shell settings put global "$setting" 0
+          done
+          python3 tool/release/android_emulator_smoke.py "${packages[0]}"
+          printf '%s\n' 'Passed: 20 foreground/background cycles (10 confirmed activity destructions), and 3 force-stop/start cycles with the same device identity.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Record scope
+        if: always()
+        run: |
+          printf '%s\n' 'This is an emulator test of the actual packaged APK. No physical device, peer transfer, pending receive crash, or signed update is implied.' >> "$GITHUB_STEP_SUMMARY"
