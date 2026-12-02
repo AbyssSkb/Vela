@@ -76,7 +76,9 @@ void main() {
         home: Scaffold(body: AddDeviceDialog()),
       ),
     );
-    await tester.tap(find.byKey(const ValueKey('confirm-peer')));
+    final field = find.byKey(const ValueKey('peer-id'));
+    await tester.showKeyboard(field);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     final error = find.text(t.invalidDeviceCode);
     expect(error, findsOneWidget);
@@ -84,6 +86,9 @@ void main() {
       tester.renderObject<RenderParagraph>(error).didExceedMaxLines,
       false,
     );
+    await tester.enterText(field, 'ab' * 32);
+    await tester.pumpAndSettle();
+    expect(error, findsNothing);
   });
 
   test('accepts only Vela device codes', () {

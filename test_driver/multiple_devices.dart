@@ -34,7 +34,7 @@ Future<void> main(List<String> args) async {
           );
           await a.tap(find.byValueKey('send-clipboard'));
           await a.waitFor(
-            find.text('选择设备'),
+            find.text('选择接收设备'),
             timeout: const Duration(seconds: 15),
           );
           stdout.writeln('MULTIPLE_DEVICE_SELECTION_OK');

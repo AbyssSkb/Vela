@@ -296,7 +296,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 350));
           await tester.enterText(find.byType(TextField), 'Hello from Vela');
           await tester.pump();
-          final send = find.widgetWithText(FilledButton, 'Done');
+          final send = find.widgetWithText(FilledButton, 'Choose recipient');
           expect(send.hitTestable(), findsOneWidget);
           expect(node.attemptedPath, isNull);
           await tester.tap(send);
@@ -394,7 +394,7 @@ void main() {
           await tester.tap(find.widgetWithText(FilledButton, 'Done'));
           await finishTransition(tester);
           expect(find.byType(AlertDialog), findsNothing);
-          expect(find.text('Choose a device'), findsOneWidget);
+          expect(find.text('Choose recipient'), findsOneWidget);
           expect(find.text('Hello from Vela'), findsNothing);
           expect(node.attemptedPath, isNull);
           await choosePhone(tester);
@@ -422,7 +422,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         await tester.enterText(find.byType(TextField), 'Original retry text');
         await tester.pump();
-        await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+        await tester.tap(find.widgetWithText(FilledButton, 'Choose recipient'));
         await choosePhone(tester);
         final retry = find.text('Retry');
         await waitForHome(tester, () => retry.evaluate().isNotEmpty);
@@ -510,7 +510,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         await tester.enterText(find.byType(TextField), 'Meeting notes');
         await tester.pump();
-        await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+        await tester.tap(find.widgetWithText(FilledButton, 'Choose recipient'));
         await choosePhone(tester);
         final rejected = find.text('Phone declined the transfer.');
         await waitForHome(tester, () => rejected.evaluate().isNotEmpty);

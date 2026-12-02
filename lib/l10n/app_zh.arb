@@ -40,7 +40,7 @@
   },
   "sendFile": "发送文件",
   "sendClipboard": "发送剪贴板",
-  "chooseDevice": "选择设备",
+  "chooseDevice": "选择接收设备",
   "sendSelected": "发送已选内容",
   "cancelShare": "取消分享",
   "pendingContent": "待发送：{content}",
@@ -477,7 +477,7 @@
   "desktopTray": "系统托盘",
   "graphPairedDevicesHint": "连线表示已配对。切换到列表可查看连接状态。",
   "addDeviceAndContinue": "添加设备并继续",
-  "sendContentReady": "完成",
+  "tapRecipientToSend": "点选设备即发送。返回可继续编辑文字。",
   "waitingForRecipient": "正在等待 {name} 响应",
   "@waitingForRecipient": {
     "placeholders": {
