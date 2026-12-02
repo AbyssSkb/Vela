@@ -160,9 +160,11 @@ void main() {
   ) async {
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
     addTearDown(() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
     });
     final record = TransferRecord(
       name: '${'very-long-file-name-' * 12}.pdf',
@@ -191,6 +193,10 @@ void main() {
       ),
     );
     expect(find.text('Today'), findsOneWidget);
+    expect(
+      tester.getBottomLeft(find.text('Received')).dy,
+      lessThanOrEqualTo(tester.getTopLeft(find.byTooltip('Search history')).dy),
+    );
     expect(
       tester.getCenter(find.byTooltip('Search history')).dy,
       tester.getCenter(find.byTooltip('Open receive folder')).dy,

@@ -108,7 +108,10 @@ void main() {
           await tester.tap(diagnostics);
           await tester.pumpAndSettle();
           expect(find.byType(DiagnosticsPage), findsOneWidget);
-          expect(find.text('Not ready'), findsOneWidget);
+          expect(
+            find.text('Vela isn’t ready yet.').hitTestable(),
+            findsOneWidget,
+          );
           await tester.pageBack();
           await tester.pumpAndSettle();
         }
