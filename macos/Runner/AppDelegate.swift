@@ -741,6 +741,11 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
     if let openStatusMenu { menuNeedsUpdate(openStatusMenu) }
   }
 
+  @IBAction private func showVelaAboutPanel(_ sender: Any?) {
+    let version = Bundle.main.object(forInfoDictionaryKey: "VelaReleaseVersion")
+    NSApp.orderFrontStandardAboutPanel(options: [.applicationVersion: version].compactMapValues { $0 })
+  }
+
   @objc func showWindow() {
     statusMenu.cancelTracking()
     NSApplication.shared.activate(ignoringOtherApps: true)
