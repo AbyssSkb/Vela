@@ -2288,15 +2288,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return;
     }
     _addDeviceDialogShowing = true;
-    final String? id;
-    try {
-      id = await showDialog<String>(
-        context: context,
-        builder: (_) => AddDeviceDialog(initialCode: initialCode),
-      );
-    } finally {
-      _addDeviceDialogShowing = false;
-    }
+    final id =
+        await showDialog<String>(
+          context: context,
+          builder: (_) => AddDeviceDialog(initialCode: initialCode),
+        ).whenComplete(() {
+          _addDeviceDialogShowing = false;
+        });
     if (id == null || node == null || changingRelay || !mounted) return;
     if (id == node!.id()) {
       _message(
