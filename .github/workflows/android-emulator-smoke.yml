@@ -52,11 +52,19 @@ jobs:
             tools="${manager%/*}"
           fi
           export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          # Both the Java AVD manager and native emulator must see the same
+          # user configuration directory on the hosted runner.
+          export ANDROID_USER_HOME="$RUNNER_TEMP/vela-android-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           export PATH="$tools:$sdk/platform-tools:$sdk/emulator:$PATH"
           printf '%s\n' "$tools" "$sdk/platform-tools" "$sdk/emulator" >> "$GITHUB_PATH"
           printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+          printf 'ANDROID_USER_HOME=%s\nANDROID_AVD_HOME=%s\n' "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           sdkmanager --install 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
           avdmanager create avd --force --name vela-smoke --package 'system-images;android-35;google_apis;x86_64' <<< no
+          avdmanager list avd
+          emulator -list-avds | grep -Fx vela-smoke
       - name: Run packaged lifecycle and process restart checks
         run: |
           set -euo pipefail
