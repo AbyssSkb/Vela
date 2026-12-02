@@ -5,6 +5,15 @@ import XCTest
 
 @testable import Vela
 
+private final class ReceiptTestDelegate: AppDelegate {
+  let board = NSPasteboard(name: NSPasteboard.Name(UUID().uuidString))
+  var opened: URL?
+  var revealed: [URL] = []
+  override var receiptPasteboard: NSPasteboard { board }
+  override func openReceiptURL(_ url: URL) -> Bool { opened = url; return true }
+  override func revealReceiptFiles(_ urls: [URL]) { revealed = urls }
+}
+
 class RunnerTests: XCTestCase {
 
   @MainActor
@@ -30,7 +39,7 @@ class RunnerTests: XCTestCase {
 
     app.menuNeedsUpdate(menu)
 
-    XCTAssertEqual(menu.items.map(\.title), ["Send files…", "Open received folder", "Open Vela", "Quit Vela"])
+    XCTAssertEqual(menu.items.map(\.title), ["Send files…", "Open received folder", "Show Vela", "Quit Vela"])
     XCTAssertTrue(menu.items.allSatisfy(\.isEnabled))
   }
 
@@ -91,11 +100,11 @@ class RunnerTests: XCTestCase {
     XCTAssertTrue(menu.items[1].isEnabled)
   }
 
+  @MainActor
   func testReceivedItemsOfferOpenAndCopyWithNativeClipboardTypes() throws {
-    let app = AppDelegate()
-    app.setMenuLanguage("en")
+    let app = ReceiptTestDelegate()
     let menu = NSMenu()
-    let board = NSPasteboard(name: NSPasteboard.Name(UUID().uuidString))
+    let board = app.board
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
     defer {
@@ -114,24 +123,77 @@ class RunnerTests: XCTestCase {
       bytesPerRow: 8, bitsPerPixel: 32))
     try XCTUnwrap(bitmap.tiffRepresentation).write(to: image)
 
-    for (files, isText, type) in [
-      ([text], true, NSPasteboard.PasteboardType.string),
-      ([image], false, .tiff),
-      ([pdf], false, .fileURL),
-      ([image, pdf], false, .fileURL),
-    ] {
-      app.recordMenuReceipt(["title": "Newest receipt", "paths": files.map(\.path), "isText": isText],
-                            inBackground: true)
+    let invalidImage = directory.appendingPathComponent("Broken.png")
+    try Data("not an image".utf8).write(to: invalidImage)
+    let link = "https://example.com"
+    let cases: [([URL], Bool, String?, String, String, String, String, NSPasteboard.PasteboardType)] = [
+      ([text], true, link, "Open link", "打开链接", "Copy text", "复制文本", .string),
+      ([text], false, link, "Open link", "打开链接", "Copy file", "复制文件", .fileURL),
+      ([text], true, "https:/missing-host", "Open text file", "打开文本文件", "Copy text", "复制文本", .string),
+      ([text], true, "file:///tmp/no", "Open text file", "打开文本文件", "Copy text", "复制文本", .string),
+      ([text], true, nil, "Open text file", "打开文本文件", "Copy text", "复制文本", .string),
+      ([pdf], false, nil, "Open file", "打开文件", "Copy file", "复制文件", .fileURL),
+      ([image], false, nil, "Open image", "打开图像", "Copy image", "复制图像", .tiff),
+      ([invalidImage], false, nil, "Open file", "打开文件", "Copy file", "复制文件", .fileURL),
+      ([image, pdf], false, nil, "Show files in Finder", "在访达中显示文件", "Copy files", "复制多个文件", .fileURL),
+    ]
+    for zh in [false, true] {
+      app.setMenuLanguage(zh ? "zh" : "en")
+      let accept = zh ? "接受" : "Accept", decline = zh ? "拒绝" : "Decline"
+      app.setMenuOffer(["id": "pending", "title": "Sender", "accept": accept, "reject": decline]) { _, _ in }
+      for (files, isText, candidate, openEN, openZH, copyEN, copyZH, type) in cases {
+        let stale = menu.items.first { $0.title == (zh ? "复制文本" : "Copy text") }
+        var args: [String: Any] = ["title": "Newest receipt", "paths": files.map(\.path), "isText": isText]
+        args["link"] = candidate
+        app.recordMenuReceipt(args, inBackground: true)
+        app.menuNeedsUpdate(menu)
+        XCTAssertEqual(menu.items.map(\.title), [
+          "Sender", accept, decline, "", "Newest receipt", zh ? openZH : openEN, zh ? copyZH : copyEN,
+          "", zh ? "发送文件…" : "Send files…", zh ? "打开接收文件夹" : "Open received folder",
+          zh ? "显示 Vela" : "Show Vela", zh ? "退出 Vela" : "Quit Vela",
+        ])
+        XCTAssertNotNil(menu.items[4].view)
+        let open = menu.items[5], copy = menu.items[6]
+        XCTAssertNotEqual(open.action, menu.item(withTitle: zh ? "显示 Vela" : "Show Vela")?.action)
+        XCTAssertTrue(open.isEnabled && copy.isEnabled)
+        XCTAssertNotNil(open.image)
+        XCTAssertNotNil(copy.image)
+        app.opened = nil
+        app.revealed = []
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(open.action), to: open.target, from: open))
+        if files.count > 1 {
+          XCTAssertNil(app.opened)
+          XCTAssertEqual(app.revealed, files)
+        } else {
+          XCTAssertEqual(app.opened, candidate == link ? URL(string: link) : files[0])
+          XCTAssertTrue(app.revealed.isEmpty)
+        }
+        board.clearContents()
+        if let stale {
+          XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(stale.action), to: stale.target, from: stale))
+          XCTAssertTrue(board.types?.isEmpty ?? true)
+        }
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(copy.action), to: copy.target, from: copy))
+        XCTAssertTrue(board.types?.contains(type) == true)
+        if isText { XCTAssertEqual(board.string(forType: .string), "https://example.com\n") }
+        if type == .tiff {
+          let copied = try XCTUnwrap(board.data(forType: .tiff).flatMap(NSBitmapImageRep.init(data:)))
+          XCTAssertEqual(copied.pixelsWide, 2)
+          XCTAssertEqual(copied.pixelsHigh, 2)
+        }
+        if type == .fileURL {
+          XCTAssertEqual(board.readObjects(forClasses: [NSURL.self], options: nil) as? [URL], files)
+        }
+      }
+      let missing = directory.appendingPathComponent("Deleted.pdf")
+      app.recordMenuReceipt(["title": "Deleted", "paths": [missing.path]], inBackground: false)
       app.menuNeedsUpdate(menu)
-      XCTAssertEqual(Array(menu.items.prefix(3).map(\.title)), ["Newest receipt", "Open", "Copy"])
-      XCTAssertNotNil(menu.items.first?.view)
-      XCTAssertTrue(menu.items[1].isEnabled && menu.items[2].isEnabled)
-      XCTAssertNotNil(menu.items[1].image)
-      XCTAssertNotNil(menu.items[2].image)
-      XCTAssertTrue(app.copyCurrentReceipt(to: board))
-      XCTAssertTrue(board.types?.contains(type) == true)
-      if isText { XCTAssertEqual(board.string(forType: .string), "https://example.com\n") }
-      if type == .fileURL { XCTAssertEqual(board.pasteboardItems?.count, files.count) }
+      let copy = try XCTUnwrap(menu.item(withTitle: zh ? "复制文件" : "Copy file"))
+      let before = board.changeCount
+      XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(copy.action), to: copy.target, from: copy))
+      XCTAssertEqual(board.changeCount, before)
+      app.menuNeedsUpdate(menu)
+      XCTAssertEqual(menu.items[7].title, zh ? "无法处理接收内容" : "Could not access received content")
     }
   }
 
@@ -159,23 +221,76 @@ class RunnerTests: XCTestCase {
   func testMenuStatusPrioritizesNotificationsAndRestoresNodeState() {
     let app = AppDelegate()
     XCTAssertEqual(app.menuStatus, "starting")
-    XCTAssertEqual(app.menuStatusColor, .systemGray)
+    app.setBackgroundActive(true)
+    defer { app.setBackgroundActive(false) }
     app.setNodeStatus("ready")
-    XCTAssertEqual(app.menuStatusColor, .systemGreen)
+    XCTAssertEqual(app.menuStatus, "ready")
     app.setTransferring(true)
     XCTAssertEqual(app.menuStatus, "transferring")
-    XCTAssertEqual(app.menuStatusColor, .systemBlue)
     app.setIncoming(true)
     XCTAssertEqual(app.menuStatus, "notification")
-    XCTAssertEqual(app.menuStatusColor, .systemOrange)
     app.setNodeStatus("failed")
     app.setIncoming(false)
     XCTAssertEqual(app.menuStatus, "transferring")
     app.setTransferring(false)
     XCTAssertEqual(app.menuStatus, "failed")
-    XCTAssertEqual(app.menuStatusColor, .systemRed)
     app.setNodeStatus("unexpected")
     XCTAssertEqual(app.menuStatus, "failed")
+  }
+
+  @MainActor
+  func testTemplateStatusMarksHaveDistinctMenuBarSilhouettes() throws {
+    let app = AppDelegate()
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    defer { NSStatusBar.system.removeStatusItem(item) }
+    let button = try XCTUnwrap(item.button)
+    let states = [
+      ("starting", "Starting", "正在启动"), ("ready", "Ready to receive", "可以接收"),
+      ("notification", "Incoming request", "接收请求"), ("failed", "Could not start", "启动失败"),
+      ("paused", "Receiving paused", "接收已暂停"), ("transferring", "Transferring", "正在传输"),
+      ("completed", "Transfer complete", "传输完成"),
+    ]
+    app.setMenuLanguage("en")
+    app.updateStatusButton(button, status: "sendFailed")
+    XCTAssertEqual(button.toolTip, "Vela — Send failed")
+    app.setMenuLanguage("zh")
+    app.updateStatusButton(button, status: "sendFailed")
+    XCTAssertEqual(button.accessibilityLabel(), "Vela — 发送失败")
+    for name: NSAppearance.Name in [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua] {
+      let appearance = try XCTUnwrap(NSAppearance(named: name))
+      var silhouettes = Set<Data>()
+      button.appearance = appearance
+      for (state, en, zh) in states {
+        for (language, label) in [("en", en), ("zh", zh)] {
+          app.setMenuLanguage(language)
+          app.updateStatusButton(button, status: state)
+          XCTAssertEqual(button.toolTip, "Vela — \(label)")
+          XCTAssertEqual(button.accessibilityLabel(), button.toolTip)
+        }
+        let image = try XCTUnwrap(button.image)
+        XCTAssertTrue(image.isTemplate)
+        // Render at 1x; compare alpha only so different colors cannot pass.
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(
+          bitmapDataPlanes: nil, pixelsWide: 33, pixelsHigh: 18, bitsPerSample: 8,
+          samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+          bytesPerRow: 0, bitsPerPixel: 0))
+        let context = try XCTUnwrap(NSGraphicsContext(bitmapImageRep: bitmap))
+        appearance.performAsCurrentDrawingAppearance {
+          NSGraphicsContext.saveGraphicsState()
+          NSGraphicsContext.current = context
+          image.draw(in: NSRect(origin: .zero, size: image.size), from: .zero, operation: .copy, fraction: 1)
+          NSGraphicsContext.restoreGraphicsState()
+        }
+        var mask = Data()
+        for y in 0..<18 {
+          for x in 18..<33 {
+            mask.append((bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) >= 0.5 ? 1 : 0)
+          }
+        }
+        XCTAssertTrue(mask.contains(1), "\(name): \(state) mark missing")
+        XCTAssertTrue(silhouettes.insert(mask).inserted, "\(name): \(state) looks like another state")
+      }
+    }
   }
 
   func testBackgroundActivityStartsOnceAndStops() {
@@ -196,7 +311,7 @@ class RunnerTests: XCTestCase {
     app.setTransferring(true)
     app.finishTransfer(inBackground: true)
     XCTAssertEqual(app.menuStatus, "completed")
-    XCTAssertEqual(app.menuStatusColor, .systemPurple)
+    XCTAssertEqual(AppDelegate.statusMark(for: app.menuStatus), "checkmark")
     app.clearTransferCompletion()
     XCTAssertEqual(app.menuStatus, "ready")
     app.finishTransfer(inBackground: true)

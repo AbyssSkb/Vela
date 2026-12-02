@@ -1,7 +1,11 @@
 <resources>
+    <string name="share_type_phone">Phone</string>
+    <string name="share_type_tablet">Tablet</string>
+    <string name="share_type_computer">Computer</string>
+    <string name="share_type_other">Device</string>
     <string name="share_choose_device">Send to</string>
     <string name="share_transfer_connecting">Linking</string>
-    <string name="share_transfer_failed">Could not start the transfer. Share again to retry.</string>
+    <string name="share_transfer_failed">Could not start transfer</string>
     <string name="too_many_shared_files">You can share up to 100 files at once.</string>
     <string name="notification_requests">Incoming requests</string>
     <string name="incoming_request_expired">Request expired. Ask the sender to try again.</string>
@@ -15,4 +19,7 @@
     <string name="background_tile_ready">Receiving ready</string>
     <string name="background_tile_off">Receiving off</string>
     <string name="background_tile_unready">Receiving not ready</string>
+    <string name="share_transfer_retry">Share again to retry.</string>
+    <string name="background_task">Background task</string>
+    <string name="incoming_request_private">Incoming transfer request</string>
 </resources>

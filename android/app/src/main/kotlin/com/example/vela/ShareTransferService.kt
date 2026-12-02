@@ -109,7 +109,7 @@ internal class ShareTransferService : Service() {
                 .setShortCriticalText(connecting)
                 .setProgress(100, 0, true)
         } else {
-            builder.setContentTitle("Vela").setSilent(true)
+            builder.setContentTitle(getString(R.string.background_task)).setSilent(true)
         }
         startForeground(NotificationChannels.TRANSFER_ID, builder.build())
     }
@@ -121,8 +121,8 @@ internal class ShareTransferService : Service() {
                 "share",
                 NotificationChannels.TRANSFER_ID,
                 notification(NotificationChannels.RESULTS)
-                    .setContentTitle("Vela")
-                    .setContentText(getString(R.string.share_transfer_failed))
+                    .setContentTitle(getString(R.string.share_transfer_failed))
+                    .setContentText(getString(R.string.share_transfer_retry))
                     .setAutoCancel(true)
                     .build(),
             )

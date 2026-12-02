@@ -4,11 +4,8 @@ import FlutterMacOS
 import UniformTypeIdentifiers
 import UserNotifications
 
-private final class MenuStatusLight: NSView {
+private final class MenuDropTarget: NSView {
   var acceptDrop: (([URL]) -> Bool)?
-  var color = NSColor.systemGray {
-    didSet { needsDisplay = true }
-  }
 
   override func mouseDown(with event: NSEvent) { superview?.mouseDown(with: event) }
   override func rightMouseDown(with event: NSEvent) { superview?.rightMouseDown(with: event) }
@@ -26,13 +23,6 @@ private final class MenuStatusLight: NSView {
 
   override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
     return acceptDrop?(files(from: sender)) == true
-  }
-
-  override func draw(_ dirtyRect: NSRect) {
-    color.setFill()
-    NSBezierPath(
-      ovalIn: NSRect(x: bounds.midX + 5, y: bounds.midY - 3, width: 6, height: 6)
-    ).fill()
   }
 }
 
@@ -57,7 +47,7 @@ final class MenuPreviewButton: NSButton {
     let foreground: NSColor = hovered ? .alternateSelectedControlTextColor : .labelColor
     let style = NSMutableParagraphStyle()
     style.lineBreakMode = .byTruncatingMiddle
-    if menuItem?.image != nil { style.tailIndent = -30 }
+    if image == nil && menuItem?.image != nil { style.tailIndent = -30 }
     attributedTitle = NSAttributedString(string: title, attributes: [
       .font: NSFont.menuFont(ofSize: 0), .foregroundColor: foreground, .paragraphStyle: style,
     ])
@@ -67,6 +57,29 @@ final class MenuPreviewButton: NSButton {
 
   override func mouseEntered(with event: NSEvent) { setHovered(true) }
   override func mouseExited(with event: NSEvent) { setHovered(false) }
+}
+
+private final class MenuReceipt {
+  let title: String
+  let files: [URL]
+  let text: Bool
+  let link: URL?
+
+  init(title: String, files: [URL], text: Bool, link: URL?) {
+    self.title = title
+    self.files = files
+    self.text = text
+    self.link = link
+  }
+
+  // Resolve only when presenting a command; the label and pasteboard writer
+  // must agree even for a damaged file with an image extension.
+  lazy var image: NSImage? = {
+    guard !text, files.count == 1, let file = files.first,
+          UTType(filenameExtension: file.pathExtension)?.conforms(to: .image) == true,
+          let image = NSImage(contentsOf: file), image.isValid else { return nil }
+    return image
+  }()
 }
 
 private struct MenuOffer {
@@ -87,7 +100,8 @@ struct MenuFileSelection {
 @main
 class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuDelegate {
   private var statusItem: NSStatusItem?
-  private let statusLight = MenuStatusLight()
+  private let statusDropTarget = MenuDropTarget()
+  private var renderedStatusMark: String?
   private let statusMenu = NSMenu()
   private weak var openStatusMenu: NSMenu?
   private var folderOpenFailed = false
@@ -99,8 +113,8 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
   private var finderDragActive = false
   private var receiptPanel: NSPanel?
   private var receiptDismissalMonitors: [Any] = []
-  private var receipt: (title: String, files: [URL], text: Bool, link: URL?)?
-  private var receiptError: String?
+  private var receipt: MenuReceipt?
+  private var receiptActionFailed = false
   private var menuSendError: String?
   private var backgroundActivity: NSObjectProtocol?
   private var menuLanguage: String?
@@ -123,14 +137,15 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
     return nodeStatus
   }
 
-  var menuStatusColor: NSColor {
-    switch menuStatus {
-    case "starting", "paused": return .systemGray
-    case "failed", "sendFailed": return .systemRed
-    case "notification": return .systemOrange
-    case "transferring": return .systemBlue
-    case "completed": return .systemPurple
-    default: return .systemGreen
+  static func statusMark(for status: String) -> String {
+    switch status {
+    case "starting": return "ellipsis"
+    case "paused": return "pause.fill"
+    case "failed", "sendFailed": return "xmark"
+    case "notification": return "bell.fill"
+    case "transferring": return "arrow.up.arrow.down"
+    case "completed": return "checkmark"
+    default: return "circle.fill"
     }
   }
 
@@ -144,7 +159,7 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
       ProcessInfo.processInfo.endActivity(activity)
       backgroundActivity = nil
     }
-    updateMenuLight()
+    updateStatusItem()
   }
 
   static func isLoginLaunch(_ event: NSAppleEventDescriptor?) -> Bool {
@@ -161,7 +176,7 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
         "status": menuStatus, "panelVisible": openStatusMenu != nil,
         "panelHasOffer": menuOffer != nil,
         "hasImage": button?.image != nil, "windowVisible": button?.window?.isVisible ?? false,
-        "lightColor": statusLight.superview != nil ? statusLight.color.description : "",
+        "statusMark": renderedStatusMark ?? "",
         "frame": button?.window.map { NSStringFromRect($0.frame) } ?? "none",
       ]
     }
@@ -187,12 +202,12 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
     item.menu = statusMenu
     statusItem = item
     if let button = item.button {
-      button.image = menuImage()
-      statusLight.frame = button.bounds
-      statusLight.autoresizingMask = [.width, .height]
-      statusLight.registerForDraggedTypes([.fileURL])
-      statusLight.acceptDrop = { [weak self] urls in self?.acceptDroppedFiles(urls) == true }
-      button.addSubview(statusLight)
+      statusDropTarget.frame = button.bounds
+      statusDropTarget.autoresizingMask = [.width, .height]
+      statusDropTarget.setAccessibilityElement(false)
+      statusDropTarget.registerForDraggedTypes([.fileURL])
+      statusDropTarget.acceptDrop = { [weak self] urls in self?.acceptDroppedFiles(urls) == true }
+      button.addSubview(statusDropTarget)
       let pasteboard = NSPasteboard(name: .drag)
       dragChangeCount = pasteboard.changeCount
       let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
@@ -202,7 +217,7 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
       RunLoop.main.add(timer, forMode: .common)
       finderDragTimer = timer
     }
-    updateMenuLight()
+    updateStatusItem()
   }
 
   func menuNeedsUpdate(_ menu: NSMenu) {
@@ -264,7 +279,7 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
       menu.addItem(menuItem(chinese ? "无法打开接收文件夹" : "Could not open the received folder"))
     }
     menu.addItem(menuItem(
-      chinese ? "打开 Vela" : "Open Vela", icon: "macwindow", action: #selector(showWindow)))
+      chinese ? "显示 Vela" : "Show Vela", icon: "macwindow", action: #selector(showWindow)))
     let quit = menuItem(
       chinese ? "退出 Vela" : "Quit Vela", icon: "power", action: #selector(NSApplication.terminate(_:)))
     quit.target = NSApp
@@ -326,7 +341,7 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
     panel.acceptFiles = { [weak self] urls in self?.acceptDroppedFiles(urls) == true }
     dismissReceiptPreview()
     return panel.showHint(
-      under: button, icon: menuImage(width: 18),
+      under: button, icon: menuImage(),
       hint: menuIsChinese ? "把文件拖到这里" : "Drag files here",
       dropHint: menuIsChinese ? "松手添加文件" : "Drop to add files")
   }
@@ -348,14 +363,28 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
 
   private func receiptMenuItems() -> [NSMenuItem] {
     guard let receipt else { return [] }
-    var items = [
-      menuHeading(shortMenuTitle(receipt.title)),
-      menuItem(menuIsChinese ? "打开" : "Open", icon: "arrow.up.right.square",
-               action: #selector(openMenuReceipt)),
-      menuItem(menuIsChinese ? "复制" : "Copy", icon: "document.on.document",
-               action: #selector(copyMenuReceipt)),
-    ]
-    if let receiptError { items.append(menuItem(receiptError)) }
+    let zh = menuIsChinese
+    let openTitle: String
+    if receipt.link != nil { openTitle = zh ? "打开链接" : "Open link" }
+    else if receipt.files.count > 1 { openTitle = zh ? "在访达中显示文件" : "Show files in Finder" }
+    else if receipt.text { openTitle = zh ? "打开文本文件" : "Open text file" }
+    else if receipt.image != nil { openTitle = zh ? "打开图像" : "Open image" }
+    else { openTitle = zh ? "打开文件" : "Open file" }
+
+    let copyTitle: String
+    if receipt.text { copyTitle = zh ? "复制文本" : "Copy text" }
+    else if receipt.image != nil { copyTitle = zh ? "复制图像" : "Copy image" }
+    else if receipt.files.count > 1 { copyTitle = zh ? "复制多个文件" : "Copy files" }
+    else { copyTitle = zh ? "复制文件" : "Copy file" }
+    let open = menuItem(openTitle, icon: receipt.link != nil ? "link" : "arrow.up.right.square",
+                        action: #selector(openMenuReceipt(_:)))
+    let copy = menuItem(copyTitle, icon: "doc.on.doc", action: #selector(copyMenuReceipt(_:)))
+    open.representedObject = receipt
+    copy.representedObject = receipt
+    var items = [menuHeading(shortMenuTitle(receipt.title)), open, copy]
+    if receiptActionFailed {
+      items.append(menuItem(zh ? "无法处理接收内容" : "Could not access received content"))
+    }
     return items
   }
 
@@ -367,6 +396,7 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
     let rows: [NSView] = items.enumerated().map { index, item in
       if let action = item.action {
         let command = MenuPreviewButton(title: item.title, target: item.target, action: action)
+        command.menuItem = item
         command.image = item.image
         command.imagePosition = .imageLeading
         command.alignment = .left
@@ -426,16 +456,17 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
     guard let title = args["title"] as? String, let paths = args["paths"] as? [String],
       !paths.isEmpty, paths.allSatisfy({ $0.hasPrefix("/") }) else { return }
     let link = (args["link"] as? String).flatMap(URL.init(string:)).flatMap { url in
-      (url.scheme == "https" || url.scheme == "http") && url.host != nil ? url : nil
+      ["https", "http"].contains(url.scheme?.lowercased() ?? "") && url.host?.isEmpty == false ? url : nil
     }
-    receipt = (title, paths.map { URL(fileURLWithPath: $0) }, args["isText"] as? Bool == true, link)
-    receiptError = nil
+    receipt = MenuReceipt(title: title, files: paths.map { URL(fileURLWithPath: $0) },
+                          text: args["isText"] as? Bool == true, link: link)
+    receiptActionFailed = false
     dismissReceiptPreview()
     if let openStatusMenu {
       menuNeedsUpdate(openStatusMenu)
       return
     }
-    guard inBackground, args["showWindow"] as? Bool != true, fileDropPanel?.isVisible != true,
+    guard inBackground, menuOffer == nil, args["showWindow"] as? Bool != true, fileDropPanel?.isVisible != true,
       let panel = showMenuPreview(receiptMenuItems()) else { return }
     receiptPanel = panel
     let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
@@ -461,21 +492,30 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
     receiptDismissalMonitors.removeAll()
   }
 
-  @objc private func openMenuReceipt() {
-    guard let receipt else { return }
+  private func currentReceipt(for sender: Any) -> MenuReceipt? {
+    let item = sender as? NSMenuItem ?? (sender as? MenuPreviewButton)?.menuItem
+    guard let selected = item?.representedObject as? MenuReceipt, selected === receipt else { return nil }
+    return selected
+  }
+
+  func openReceiptURL(_ url: URL) -> Bool { NSWorkspace.shared.open(url) }
+  func revealReceiptFiles(_ urls: [URL]) { NSWorkspace.shared.activateFileViewerSelecting(urls) }
+  var receiptPasteboard: NSPasteboard { .general }
+
+  @objc private func openMenuReceipt(_ sender: Any) {
+    guard let receipt = currentReceipt(for: sender) else { return }
     if let link = receipt.link {
-      finishReceiptAction(NSWorkspace.shared.open(link))
+      finishReceiptAction(openReceiptURL(link))
     } else if receipt.files.count == 1 {
-      finishReceiptAction(NSWorkspace.shared.open(receipt.files[0]))
+      finishReceiptAction(openReceiptURL(receipt.files[0]))
     } else {
       let existing = receipt.files.filter { FileManager.default.fileExists(atPath: $0.path) }
-      if !existing.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(existing) }
+      if !existing.isEmpty { revealReceiptFiles(existing) }
       finishReceiptAction(!existing.isEmpty)
     }
   }
 
-  func copyCurrentReceipt(to pasteboard: NSPasteboard) -> Bool {
-    guard let receipt else { return false }
+  private func copyReceipt(_ receipt: MenuReceipt, to pasteboard: NSPasteboard) -> Bool {
     let first = receipt.files[0]
     if receipt.text {
       guard let text = try? String(contentsOf: first, encoding: .utf8) else { return false }
@@ -485,9 +525,7 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
     guard receipt.files.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) else {
       return false
     }
-    if receipt.files.count == 1,
-      UTType(filenameExtension: first.pathExtension)?.conforms(to: .image) == true,
-      let image = NSImage(contentsOf: first) {
+    if let image = receipt.image {
       pasteboard.clearContents()
       return pasteboard.writeObjects([image])
     }
@@ -495,13 +533,14 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
     return pasteboard.writeObjects(receipt.files.map { $0 as NSURL })
   }
 
-  @objc private func copyMenuReceipt() {
-    finishReceiptAction(copyCurrentReceipt(to: .general))
+  @objc private func copyMenuReceipt(_ sender: Any) {
+    guard let receipt = currentReceipt(for: sender) else { return }
+    finishReceiptAction(copyReceipt(receipt, to: receiptPasteboard))
   }
 
   private func finishReceiptAction(_ success: Bool) {
     dismissReceiptPreview()
-    receiptError = success ? nil : (menuIsChinese ? "无法处理接收内容" : "Could not access received content")
+    receiptActionFailed = !success
     if !success, let button = statusItem?.button {
       DispatchQueue.main.async { [weak self] in
         self?.statusMenu.popUp(positioning: nil, at: .zero, in: button)
@@ -561,12 +600,12 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
     guard let selection = item.representedObject as? MenuFileSelection,
       let window = NSApp.windows.compactMap({ $0 as? MainFlutterWindow }).first else { return }
     menuSendError = nil
-    updateMenuLight()
+    updateStatusItem()
     if selection.peer == nil { showWindow() }
     window.sendMenuFiles(selection.files, to: selection.peer) { [weak self] error in
       guard let self else { return }
       menuSendError = error
-      updateMenuLight()
+      updateStatusItem()
     }
   }
 
@@ -624,6 +663,7 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
 
   func setMenuOffer(_ args: [String: Any], decide: @escaping (String, Bool) -> Void) {
     if let id = args["id"] as? String {
+      dismissReceiptPreview()
       menuOffer = MenuOffer(
         id: id, sender: args["title"] as? String ?? "Vela",
         detail: args["detail"] as? String ?? "",
@@ -637,12 +677,14 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
   func decideMenuOffer(_ id: String, accepted: Bool) {
     guard let offer = menuOffer, offer.id == id else { return }
     menuOffer = nil
-    updateMenuLight()
+    updateStatusItem()
     offer.decide(id, accepted)
   }
 
-  private func menuImage(width: CGFloat = 28) -> NSImage {
-    let image = NSImage(size: NSSize(width: width, height: 18), flipped: false) { _ in
+  func menuImage(mark: String? = nil) -> NSImage {
+    let symbol = mark.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }?
+      .withSymbolConfiguration(.init(pointSize: 11, weight: .bold))
+    let image = NSImage(size: NSSize(width: mark == nil ? 18 : 33, height: 18), flipped: false) { _ in
       NSColor.black.setFill()
       for angle in stride(from: 0.0, to: 360.0, by: 90.0) {
         NSGraphicsContext.saveGraphicsState()
@@ -665,6 +707,13 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
         blade.fill()
         NSGraphicsContext.restoreGraphicsState()
       }
+      if let symbol {
+        let box: CGFloat = mark == "circle.fill" ? 6 : 12
+        let scale = box / max(symbol.size.width, symbol.size.height)
+        let size = NSSize(width: symbol.size.width * scale, height: symbol.size.height * scale)
+        symbol.draw(in: NSRect(x: 26 - size.width / 2, y: 9 - size.height / 2,
+                               width: size.width, height: size.height))
+      }
       return true
     }
     image.isTemplate = true
@@ -675,14 +724,14 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
   func setIncoming(_ incoming: Bool) {
     self.incoming = incoming
     if !incoming { menuOffer = nil }
-    updateMenuLight()
+    updateStatusItem()
   }
 
   func setNodeStatus(_ status: String) {
     guard ["starting", "ready", "failed"].contains(status) else { return }
     nodeStatus = status
     if status != "ready" { menuDevices = [] }
-    updateMenuLight()
+    updateStatusItem()
   }
 
   func setMenuDevices(_ devices: [[String: String]]) {
@@ -697,25 +746,25 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
       completed = false
       menuSendError = nil
     }
-    updateMenuLight()
+    updateStatusItem()
   }
 
   func finishTransfer(inBackground: Bool) {
     transferring = false
     menuSendError = nil
     completed = inBackground
-    updateMenuLight()
+    updateStatusItem()
   }
 
   func clearTransferCompletion() {
     guard completed else { return }
     completed = false
-    updateMenuLight()
+    updateStatusItem()
   }
 
   func setMenuLanguage(_ language: String) {
     menuLanguage = language
-    updateMenuLight()
+    updateStatusItem()
   }
 
   private func menuDescription(_ status: String) -> String {
@@ -732,13 +781,21 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
     }
   }
 
-  func updateMenuLight() {
+  func updateStatusItem() {
     guard let button = statusItem?.button else { return }
-    let description = menuDescription(menuStatus)
-    statusLight.color = menuStatusColor
+    updateStatusButton(button, status: menuStatus)
+    if let openStatusMenu { menuNeedsUpdate(openStatusMenu) }
+  }
+
+  func updateStatusButton(_ button: NSStatusBarButton, status: String) {
+    let description = menuDescription(status)
+    let mark = Self.statusMark(for: status)
+    if renderedStatusMark != mark {
+      button.image = menuImage(mark: mark)
+      renderedStatusMark = mark
+    }
     button.toolTip = description
     button.setAccessibilityLabel(description)
-    if let openStatusMenu { menuNeedsUpdate(openStatusMenu) }
   }
 
   @IBAction private func showVelaAboutPanel(_ sender: Any?) {

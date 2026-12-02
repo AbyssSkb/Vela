@@ -556,7 +556,7 @@ class AppChannels(private val context: VelaApplication) {
                     result.success(null)
                 } else if (call.method == "setTargets") {
                     try {
-                        publishShareShortcuts(context, call.arguments<Map<String, String>>().orEmpty())
+                        publishShareShortcuts(context, call.arguments<Map<String, Map<String, String?>>>().orEmpty())
                         result.success(null)
                     } catch (e: Exception) {
                         result.error("shortcuts", e.message, null)

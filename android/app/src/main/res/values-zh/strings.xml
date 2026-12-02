@@ -1,7 +1,11 @@
 <resources>
+    <string name="share_type_phone">手机</string>
+    <string name="share_type_tablet">平板电脑</string>
+    <string name="share_type_computer">电脑</string>
+    <string name="share_type_other">设备</string>
     <string name="share_choose_device">发送到</string>
     <string name="share_transfer_connecting">连接中</string>
-    <string name="share_transfer_failed">无法启动传输，请重新分享。</string>
+    <string name="share_transfer_failed">无法启动传输</string>
     <string name="too_many_shared_files">一次最多可分享 100 个文件。</string>
     <string name="notification_requests">接收请求</string>
     <string name="incoming_request_expired">接收请求已过期，请让对方重试。</string>
@@ -15,4 +19,7 @@
     <string name="background_tile_ready">可接收</string>
     <string name="background_tile_off">接收已关闭</string>
     <string name="background_tile_unready">接收未就绪</string>
+    <string name="share_transfer_retry">请重新分享以重试。</string>
+    <string name="background_task">后台任务</string>
+    <string name="incoming_request_private">收到传输请求</string>
 </resources>

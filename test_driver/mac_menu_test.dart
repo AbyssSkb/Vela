@@ -17,21 +17,21 @@ Future<void> main(List<String> args) async {
         item['visible'] != true ||
         item['hasImage'] != true ||
         item['windowVisible'] != true ||
-        (item['lightColor'] as String).isEmpty) {
+        (item['statusMark'] as String).isEmpty) {
       throw StateError('Menu item not visible: $item');
     }
-    final idleColor = item['lightColor'];
+    final idleMark = item['statusMark'];
     await driver.requestData(
       jsonEncode({'action': 'mac-menu-incoming-test', 'value': true}),
     );
-    if ((await menu())['lightColor'] == idleColor) {
-      throw StateError('Incoming request did not change the status light');
+    if ((await menu())['statusMark'] == idleMark) {
+      throw StateError('Incoming request did not change the menu bar mark');
     }
     await driver.requestData(
       jsonEncode({'action': 'mac-menu-incoming-test', 'value': false}),
     );
-    if ((await menu())['lightColor'] != idleColor) {
-      throw StateError('Status light did not return to idle');
+    if ((await menu())['statusMark'] != idleMark) {
+      throw StateError('Menu bar mark did not return to idle');
     }
     await driver.requestData(jsonEncode({'action': 'mac-close-test'}));
     if ((await window())['visible'] != false) {

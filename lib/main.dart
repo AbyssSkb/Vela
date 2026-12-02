@@ -2190,7 +2190,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (!Platform.isAndroid) return;
     try {
       await shareChannel.invokeMethod<void>('setTargets', {
-        for (final id in peers.keys) id: _sendDeviceName(id),
+        for (final id in peers.keys)
+          id: {'name': _sendDeviceName(id), 'type': peerTypes[id]},
       });
     } catch (e) {
       debugPrint('Could not update Android share shortcuts: ${e.runtimeType}');

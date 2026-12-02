@@ -33,7 +33,7 @@ Start in Vela, choose Vela from the system share menu on Android or macOS, or dr
 
 On Android, choose **Vela** from a file's **Open with** menu or from the actions shown for selected text, then pick a device. If a document provider offers an export format for a virtual file, Vela can send that export. To send a folder, use **Folder** inside Vela.
 
-On Android 10 and later, the system share menu can suggest paired Vela devices. Choose a device shortcut to send from your current app and follow progress in Android notifications. Choose the Vela app entry to pick a device. If background sending is unavailable, Vela opens so you can continue.
+On Android 10 and later, the system share menu can suggest paired Vela devices. Choose a device shortcut to send from your current app and follow progress in notifications. Choose the Vela app entry to see the device names and types before sending. Dismissing the picker sends nothing. If background sending is unavailable, Vela opens so you can continue.
 
 On macOS, share files and text separately. Vela joins multiple shared text items into one message. A share that was staged but not completed can appear again after restarting Vela; confirm the recipient only if you still want to send it. If the previous transfer was interrupted near completion, check the receiving device before sending again.
 
@@ -72,7 +72,7 @@ On macOS, choose **Vela → Settings…** or press **⌘,** to open the same set
 
 | Platform | Keep Vela available |
 | --- | --- |
-| Android | Open **Settings → Notifications** to manage notifications and **Settings → Background receiving** to check battery optimization. You can accept or decline requests from notifications. After a reboot, unlock once for the enabled service to restart. |
+| Android | The persistent notification shows the receiving service status in its title. Accept or decline an incoming request from its notification. When Android hides sensitive lock-screen previews, the sender and filename are not shown. After a reboot, unlock once for the enabled service to restart. Check battery optimization in **Settings → Background receiving**. |
 | macOS | Close the window to leave Vela in the menu bar. **Settings → Receiving → Background receiving** keeps the Mac awake and available when the window is closed. Turn on **Settings → Notifications** to receive system alerts for incoming requests. Closing the lid and manual sleep still suspend the connection. On macOS 13 or later, use **Open at login** in the main settings page. |
 | Windows and Linux | With background receiving enabled and a tray available, closing the window leaves Vela in the system tray. Open or quit it from the tray menu. If the tray is unavailable, keep the window open. Sleep or logout stops reception. |
 
@@ -86,7 +86,7 @@ To verify receiving after reboot, restart and unlock the phone, then send a file
 
 On supported Android systems, transfer progress may appear in a status-bar capsule. Keeping a device available in the background can increase power use. If you force-stop Vela, reopen it to resume receiving. [Android background receiving details](background-execution-research.md)
 
-On desktop, the menu bar or tray icon shows when a transfer is in progress or has finished. On macOS, click the menu bar icon to see the status and accept or decline an incoming transfer. On Windows and Linux, open Vela from the tray or an incoming request notification to approve a transfer manually. Turn on **Settings → Receiving → Show window after receiving** to bring Vela forward after content has been saved. This setting starts off.
+On desktop, the menu bar or tray icon shows transfer status. On macOS, click the menu bar icon to accept or decline a request. After receiving, the menu distinguishes opening a link or file, showing a batch in Finder, and copying the received content. On Windows and Linux, opening a request notification or tray icon only brings Vela forward; you still confirm in the window. Turn on **Settings → Receiving → Show window after receiving** to bring Vela forward after content has been saved. This setting starts off.
 
 ## Update Vela
 
