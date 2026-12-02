@@ -864,6 +864,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get relaySettings => '中继服务器';
 
   @override
+  String get publicRelayMode => '公共中继模式';
+
+  @override
+  String get customRelayMode => '自定义中继模式';
+
+  @override
   String get relayEnabled => '使用自定义中继';
 
   @override

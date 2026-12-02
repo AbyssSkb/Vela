@@ -277,20 +277,24 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
     final manufacturer = (status['manufacturer'] as String? ?? '')
         .toLowerCase();
     final isOplus = ['oneplus', 'oppo', 'realme'].contains(manufacturer);
-    final summary = setting.statusText(t, enabled, status);
-    final recovery = setting.recoverySettings(status);
+    final running = status['running'] as bool?;
+    final nodeReady = status['nodeReady'] as bool?;
+    final serviceTitle = switch ((running, nodeReady)) {
+      (true, true) => t.backgroundServiceReady,
+      (false, _) when enabled == false => t.backgroundStartHint,
+      (false, _) || (_, false) => t.backgroundServiceStopped,
+      _ => t.unknown,
+    };
     final needsRetry =
-        enabled == true &&
-        (status['running'] == false || status['nodeReady'] == false);
-    final needsAttention = setting.needsAttention(enabled, status);
-    final detail =
-        enabled == null ||
-            (needsAttention &&
-                (recovery == null ||
-                    needsRetry ||
-                    status['networkBlocked'] == true))
-        ? summary
-        : null;
+        enabled == true && (running == false || nodeReady == false);
+    final serviceLimit = switch (status) {
+      {'networkBlocked': true} => t.backgroundNetworkBlocked,
+      {'restricted': true} => t.backgroundBatteryHint,
+      _ when BackgroundReceiving._lowPowerStandbyRestricts(status) =>
+        t.backgroundLowPowerStandbyRestricted,
+      {'batteryExempt': false} => t.backgroundBatteryLimitsLockedReceiving,
+      _ => null,
+    };
     final restricted = status['restricted'] == true;
     Widget recoveryButton(String label, VoidCallback? onPressed) => Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 8),
@@ -302,45 +306,22 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
     final exempt = status['batteryExempt'] as bool?;
     return Scaffold(
       body: PageLayout(
-        header: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-          child: Row(
-            children: [
-              IconButton(
-                onPressed: () => Navigator.pop(context),
-                icon: const Icon(Icons.arrow_back_rounded),
-                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  t.backgroundReceiving,
-                  style: Theme.of(context).textTheme.headlineSmall
-                      ?.copyWith(fontWeight: FontWeight.w700),
-                ),
-              ),
-            ],
-          ),
-        ),
+        header: PageHeader(t.backgroundReceiving),
         body: ListView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
           children: [
-            Material(
-              color: colors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(16),
-              clipBehavior: Clip.antiAlias,
+            PageStatus(
+              icon: Icons.settings_input_antenna_rounded,
+              title: serviceTitle,
+              detail: serviceLimit,
+              attention: setting.needsAttention(enabled, status),
+            ),
+            const SizedBox(height: 12),
+            PageGroup(
               child: Column(
                 children: [
                   SwitchListTile(
                     title: Text(t.enableBackgroundReceiving),
-                    subtitle: detail == null
-                        ? null
-                        : Text(
-                            detail,
-                            style: needsAttention
-                                ? TextStyle(color: colors.error)
-                                : null,
-                          ),
                     value: enabled ?? false,
                     onChanged: changing || enabled == null ? null : _toggle,
                   ),
@@ -353,10 +334,7 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
               ),
             ),
             const SizedBox(height: 12),
-            Material(
-              color: colors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(16),
-              clipBehavior: Clip.antiAlias,
+            PageGroup(
               child: Column(
                 children: [
                   ListTile(
@@ -398,10 +376,7 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
               ),
             ),
             const SizedBox(height: 12),
-            Material(
-              color: colors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(16),
-              clipBehavior: Clip.antiAlias,
+            PageGroup(
               child: Column(
                 children: [
                   if (!isOplus) ...[

@@ -160,9 +160,11 @@ void main() {
   ) async {
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
     addTearDown(() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
     });
     final record = TransferRecord(
       name: '${'very-long-file-name-' * 12}.pdf',
@@ -192,6 +194,10 @@ void main() {
     );
     expect(find.text('Today'), findsOneWidget);
     expect(
+      tester.getBottomLeft(find.text('Received')).dy,
+      lessThanOrEqualTo(tester.getTopLeft(find.byTooltip('Search history')).dy),
+    );
+    expect(
       tester.getCenter(find.byTooltip('Search history')).dy,
       tester.getCenter(find.byTooltip('Open receive folder')).dy,
     );
@@ -199,6 +205,25 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.tap(find.text(record.name));
     expect(opened, same(record));
+    await tester.tap(find.byTooltip('More options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Details'));
+    await tester.pumpAndSettle();
+    final dialog = find.byType(Dialog);
+    final name = find.descendant(of: dialog, matching: find.text(record.name));
+    expect(name, findsOneWidget);
+    expect(
+      find.descendant(of: dialog, matching: find.text('/file.pdf')),
+      findsNothing,
+    );
+    final size = find.descendant(of: dialog, matching: find.text('1.0 KB'));
+    await tester.ensureVisible(size);
+    expect(size.hitTestable(), findsOneWidget);
+    final close = find.widgetWithText(TextButton, 'Close');
+    expect(close.hitTestable(), findsOneWidget);
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    expect(dialog, findsNothing);
   });
   testWidgets('text and files share compact metadata and details', (
     tester,

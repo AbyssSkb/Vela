@@ -284,8 +284,8 @@ class _TransferHistoryPageState extends State<TransferHistoryPage> {
   void _showDetails(TransferRecord item) {
     final t = AppLocalizations.of(context)!;
     final locale = Localizations.localeOf(context).toString();
+    final theme = Theme.of(context);
     final details = <(String, String)>[
-      (t.recordName, item.name),
       if (item.size != null) (t.fileSizeLabel, _size(item.size!)),
       (t.recordDevice, item.peer),
       (
@@ -296,38 +296,64 @@ class _TransferHistoryPageState extends State<TransferHistoryPage> {
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(t.recordDetails),
+        scrollable: true,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(_icon(item), size: 20, color: theme.colorScheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    t.recordDetails,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Semantics(
+              header: true,
+              label: t.recordName,
+              child: SelectableText(
+                item.name,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
         content: SizedBox(
           width: 380,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final (label, value) in details)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 14),
-                    child: Column(
+          child: PageGroup(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
+                children: [
+                  for (final (label, value) in details)
+                    Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           label,
-                          style: Theme.of(context).textTheme.labelMedium
-                              ?.copyWith(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
-                              ),
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
-                        const SizedBox(height: 4),
                         SelectableText(
                           value,
-                          style: Theme.of(context).textTheme.bodyLarge,
+                          style: theme.textTheme.bodyMedium,
                         ),
                       ],
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -390,7 +416,76 @@ class _TransferHistoryPageState extends State<TransferHistoryPage> {
         : batch
         ? t.receivedBatch
         : t.transferHistory;
-
+    final actions = <Widget>[
+      if (selecting) ...[
+        IconButton(
+          tooltip: t.selectAll,
+          onPressed: matches.isEmpty
+              ? null
+              : () => setState(() => selected.addAll(matches)),
+          icon: const Icon(Icons.select_all_rounded),
+        ),
+        if (selected.any(_canCopy))
+          IconButton(
+            tooltip: t.historyCopyFiles,
+            onPressed: () => _copyFiles(selected),
+            icon: const Icon(Icons.copy_rounded),
+          ),
+        IconButton(
+          tooltip: t.removeRecord,
+          onPressed: selected.isEmpty ? null : () => _confirmRemove(selected),
+          icon: const Icon(Icons.delete_outline_rounded),
+        ),
+      ] else if (!searching) ...[
+        if (copyBatch)
+          IconButton(
+            tooltip: t.historyCopyFiles,
+            icon: const Icon(Icons.copy_rounded),
+            onPressed: () => _copyFiles(visibleRecords),
+          )
+        else if (receivedStorage.supportsReceiveLocation)
+          IconButton(
+            tooltip: t.openReceiveFolder,
+            icon: const Icon(Icons.folder_open_rounded),
+            onPressed: _openFolder,
+          ),
+        if (visibleRecords.isNotEmpty)
+          IconButton(
+            tooltip: t.searchHistory,
+            icon: const Icon(Icons.search_rounded),
+            onPressed: _startSearch,
+          ),
+      ],
+      if (!selecting && (showClear || matches.isNotEmpty))
+        PopupMenuButton<String>(
+          key: const ValueKey('history-actions'),
+          tooltip: t.manageRecords,
+          icon: const Icon(Icons.more_horiz_rounded),
+          onSelected: (action) {
+            if (action == 'select') {
+              setState(() => selecting = true);
+            } else if (action == 'folder') {
+              _openFolder();
+            } else {
+              _confirmRemove(visibleRecords);
+            }
+          },
+          itemBuilder: (_) => [
+            PopupMenuItem(value: 'select', child: Text(t.selectRecords)),
+            if (copyBatch &&
+                !searching &&
+                receivedStorage.supportsReceiveLocation)
+              PopupMenuItem(value: 'folder', child: Text(t.openReceiveFolder)),
+            if (showClear)
+              PopupMenuItem(value: 'clear', child: Text(t.clearHistory)),
+          ],
+        ),
+    ];
+    // Keep the full heading and touch targets when large type needs a second row.
+    final stackActions =
+        actions.length > 1 &&
+        MediaQuery.sizeOf(context).width <
+            MediaQuery.textScalerOf(context).scale(300);
     return Padding(
       padding: EdgeInsets.fromLTRB(
         12,
@@ -438,91 +533,24 @@ class _TransferHistoryPageState extends State<TransferHistoryPage> {
                           isDense: true,
                         ),
                       )
-                    : Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
+                    : Semantics(
+                        header: true,
+                        child: Text(
+                          title,
+                          style: theme.textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
               ),
-              if (selecting) ...[
-                IconButton(
-                  tooltip: t.selectAll,
-                  onPressed: matches.isEmpty
-                      ? null
-                      : () => setState(() => selected.addAll(matches)),
-                  icon: const Icon(Icons.select_all_rounded),
-                ),
-                if (selected.any(_canCopy))
-                  IconButton(
-                    tooltip: t.historyCopyFiles,
-                    onPressed: () => _copyFiles(selected),
-                    icon: const Icon(Icons.copy_rounded),
-                  ),
-                IconButton(
-                  tooltip: t.removeRecord,
-                  onPressed: selected.isEmpty
-                      ? null
-                      : () => _confirmRemove(selected),
-                  icon: const Icon(Icons.delete_outline_rounded),
-                ),
-              ] else if (!searching) ...[
-                if (copyBatch)
-                  IconButton(
-                    tooltip: t.historyCopyFiles,
-                    icon: const Icon(Icons.copy_rounded),
-                    onPressed: () => _copyFiles(visibleRecords),
-                  )
-                else if (receivedStorage.supportsReceiveLocation)
-                  IconButton(
-                    tooltip: t.openReceiveFolder,
-                    icon: const Icon(Icons.folder_open_rounded),
-                    onPressed: _openFolder,
-                  ),
-                if (visibleRecords.isNotEmpty)
-                  IconButton(
-                    tooltip: t.searchHistory,
-                    icon: const Icon(Icons.search_rounded),
-                    onPressed: _startSearch,
-                  ),
-              ],
-              if (!selecting && (showClear || matches.isNotEmpty))
-                PopupMenuButton<String>(
-                  key: const ValueKey('history-actions'),
-                  tooltip: t.manageRecords,
-                  icon: const Icon(Icons.more_horiz_rounded),
-                  onSelected: (action) {
-                    if (action == 'select') {
-                      setState(() => selecting = true);
-                    } else if (action == 'folder') {
-                      _openFolder();
-                    } else {
-                      _confirmRemove(visibleRecords);
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      value: 'select',
-                      child: Text(t.selectRecords),
-                    ),
-                    if (copyBatch &&
-                        !searching &&
-                        receivedStorage.supportsReceiveLocation)
-                      PopupMenuItem(
-                        value: 'folder',
-                        child: Text(t.openReceiveFolder),
-                      ),
-                    if (showClear)
-                      PopupMenuItem(
-                        value: 'clear',
-                        child: Text(t.clearHistory),
-                      ),
-                  ],
-                ),
+              if (!stackActions) ...actions,
             ],
           ),
+          if (stackActions)
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: Wrap(children: actions),
+            ),
           if (batch && visibleRecords.isNotEmpty && !selecting)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),

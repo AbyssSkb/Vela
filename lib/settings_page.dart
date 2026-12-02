@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -439,23 +438,19 @@ class _SettingsPageState extends State<SettingsPage>
       spacing: 8,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Semantics(
             header: true,
             child: Text(
               title,
               style: theme.textTheme.labelLarge?.copyWith(
                 color: colors.primary,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
         ),
-        Material(
-          color: colors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(16),
-          clipBehavior: Clip.antiAlias,
-          child: Column(children: children),
-        ),
+        PageGroup(child: Column(children: children)),
       ],
     );
     final content = SingleChildScrollView(
@@ -680,33 +675,7 @@ class _SettingsPageState extends State<SettingsPage>
     );
     return Scaffold(
       body: PageLayout(
-        header: Padding(
-          padding: EdgeInsets.fromLTRB(20, Platform.isMacOS ? 38 : 8, 20, 8),
-          child: Row(
-            children: [
-              SizedBox.square(
-                dimension: 48,
-                child: IconButton(
-                  onPressed: () => Navigator.pop(context),
-                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                  icon: const Icon(Icons.arrow_back_rounded),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    t.settings,
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+        header: PageHeader(t.settings),
         body: ListTileTheme(
           data: ListTileThemeData(
             contentPadding: const EdgeInsets.symmetric(horizontal: 16),

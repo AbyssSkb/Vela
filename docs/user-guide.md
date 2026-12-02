@@ -102,6 +102,8 @@ On Linux, versions with startup-confirmed updates retain the previous AppImage u
 
 Keep Vela running on both devices. You can use the same sharing steps on one network or across networks. Vela connects directly when it can and uses a relay when needed. Traffic is encrypted between the devices on either path. Vela uses Iroh's public discovery and relay services by default. An enabled, nonempty custom relay list in **Settings → Troubleshooting** replaces the default relay list.
 
+**Relay servers** shows the effective mode above the preference. If custom relays are enabled but the list is empty, Vela still uses public relays. This is a routing preference, not a connection test. For live connection status, open **Diagnostics**.
+
 Pairings, app settings, and receive history stay on your device. Device identity keys and relay credentials are stored in the system's secure storage.
 
 ## Troubleshooting

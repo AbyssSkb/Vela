@@ -434,6 +434,8 @@
   "appUpdateCheck": "Check",
   "appUpdateFailed": "Could not update.",
   "relaySettings": "Relay servers",
+  "publicRelayMode": "Public relay mode",
+  "customRelayMode": "Custom relay mode",
   "relayEnabled": "Use custom relays",
   "relayEnabledDetail": "Using public relays until you add one.",
   "relayToggleFailed": "Could not change relay settings",

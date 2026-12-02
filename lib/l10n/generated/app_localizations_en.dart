@@ -925,6 +925,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get relaySettings => 'Relay servers';
 
   @override
+  String get publicRelayMode => 'Public relay mode';
+
+  @override
+  String get customRelayMode => 'Custom relay mode';
+
+  @override
   String get relayEnabled => 'Use custom relays';
 
   @override

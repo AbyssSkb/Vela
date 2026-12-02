@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 
 import 'l10n/generated/app_localizations.dart';
@@ -147,33 +145,21 @@ class _RelaySettingsPageState extends State<RelaySettingsPage> {
     );
     return Scaffold(
       body: PageLayout(
-        header: Padding(
-          padding: EdgeInsets.fromLTRB(20, Platform.isMacOS ? 38 : 8, 20, 16),
-          child: Row(
-            children: [
-              IconButton(
-                onPressed: () => Navigator.pop(context),
-                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                icon: const Icon(Icons.arrow_back_rounded),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  t.relaySettings,
-                  style: Theme.of(context).textTheme.headlineSmall
-                      ?.copyWith(fontWeight: FontWeight.w700),
-                ),
-              ),
-            ],
-          ),
-        ),
+        header: PageHeader(t.relaySettings),
         body: ListView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
           children: [
-            Material(
-              color: colors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(18),
-              clipBehavior: Clip.antiAlias,
+            PageStatus(
+              icon: customActive ? Icons.dns_outlined : Icons.public_rounded,
+              title: customActive ? t.customRelayMode : t.publicRelayMode,
+              detail: customActive
+                  ? t.relayCustomOnly
+                  : enabled
+                  ? t.relayEnabledDetail
+                  : null,
+            ),
+            const SizedBox(height: 12),
+            PageGroup(
               child: SwitchListTile(
                 key: const ValueKey('relay-enabled'),
                 value: enabled,
@@ -182,18 +168,10 @@ class _RelaySettingsPageState extends State<RelaySettingsPage> {
                   t.relayEnabled,
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
-                subtitle: customActive
-                    ? Text(t.relayCustomOnly)
-                    : enabled
-                    ? Text(t.relayEnabledDetail)
-                    : null,
               ),
             ),
             const SizedBox(height: 12),
-            Material(
-              color: colors.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(18),
-              clipBehavior: Clip.antiAlias,
+            PageGroup(
               child: Column(
                 children: [
                   for (final url in relays) ...[
@@ -210,8 +188,6 @@ class _RelaySettingsPageState extends State<RelaySettingsPage> {
                       ),
                       title: Text(
                         Uri.tryParse(url)?.authority ?? url,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.bodyMedium
                             ?.copyWith(fontWeight: FontWeight.w600),
                       ),

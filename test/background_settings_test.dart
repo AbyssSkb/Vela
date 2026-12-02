@@ -13,17 +13,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   const channel = MethodChannel('vela/background');
 
-  testWidgets('wide desktop headers reach the edges of the centered page', (
+  testWidgets('secondary page headers stay aligned with their content', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1000, 600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     const header = ValueKey('page-header');
     const body = ValueKey('page-body');
-    for (final (platform, left) in [
-      (TargetPlatform.macOS, 0.0),
-      (TargetPlatform.android, 220.0),
-    ]) {
+    for (final platform in [TargetPlatform.macOS, TargetPlatform.android]) {
       await tester.pumpWidget(
         MaterialApp(
           theme: ThemeData(platform: platform),
@@ -34,9 +31,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(tester.getTopLeft(find.byKey(header)).dx, left);
-      expect(tester.getTopLeft(find.byKey(body)), const Offset(220, 48));
-      expect(tester.getSize(find.byKey(body)).width, 560);
+      final headerRect = tester.getRect(find.byKey(header));
+      final bodyRect = tester.getRect(find.byKey(body));
+      expect(headerRect.left, bodyRect.left);
+      expect(headerRect.right, bodyRect.right);
+      expect(bodyRect.top, headerRect.bottom);
     }
   });
 
@@ -398,6 +397,18 @@ void main() {
           'Battery usage and auto-start',
         );
         expect(find.text('Incoming requests'), findsNothing);
+        final service = find.text(
+          restricted ? 'Service not ready' : 'Service running',
+        );
+        expect(service.hitTestable(), findsOneWidget);
+        if (!restricted && !exempt) {
+          expect(
+            find.text(
+              'Battery optimization can interrupt receiving while locked',
+            ),
+            findsOneWidget,
+          );
+        }
         expect(
           find.descendant(
             of: battery,
@@ -405,16 +416,19 @@ void main() {
           ),
           findsOneWidget,
         );
+        await tester.ensureVisible(battery);
         await tester.tap(battery);
         await tester.pump();
         expect(opened, 'battery_exemption');
         if (manufacturer != 'Google') {
           expect(restriction, findsNothing);
           expect(find.text('Auto-start settings'), findsNothing);
+          await tester.ensureVisible(oplusBattery);
           await tester.tap(oplusBattery);
           await tester.pump();
           expect(opened, 'battery');
         } else if (restricted) {
+          await tester.ensureVisible(restriction);
           await tester.tap(restriction);
           await tester.pump();
           expect(opened, 'battery');

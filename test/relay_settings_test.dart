@@ -27,6 +27,10 @@ void main() {
         ),
       ),
     );
+    final t = AppLocalizations.of(
+      tester.element(find.byType(RelaySettingsPage)),
+    )!;
+    expect(find.text(t.customRelayMode), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('relay-enabled')));
     await tester.pump();
     expect(
@@ -47,6 +51,7 @@ void main() {
           .onPressed,
       isNull,
     );
+    expect(find.text(t.customRelayMode), findsOneWidget);
     changing.complete();
     await tester.pumpAndSettle();
     expect(
@@ -55,6 +60,7 @@ void main() {
           .value,
       isFalse,
     );
+    expect(find.text(t.publicRelayMode), findsOneWidget);
   });
 
   test('custom relay mode requires the switch and a configured relay', () {
@@ -264,6 +270,12 @@ void main() {
         ),
       ),
     );
+    final t = AppLocalizations.of(
+      tester.element(find.byType(RelaySettingsPage)),
+    )!;
+    expect(find.text(t.publicRelayMode), findsOneWidget);
+    expect(find.text(t.relayEnabledDetail), findsOneWidget);
+    expect(find.text(t.relayTestSuccess), findsNothing);
     await tester.tap(find.byKey(const ValueKey('add-relay')));
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -282,6 +294,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(added, 'https://example.com');
     expect(secret, 'test-token');
+    expect(find.text(t.customRelayMode), findsOneWidget);
+    expect(find.text(t.relayTestSuccess), findsNothing);
     expect(
       find.text('Use the same relays on your other devices.'),
       findsOneWidget,
@@ -312,6 +326,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(removed, 'https://relay.example.com/');
     expect(find.text('relay.example.com'), findsNothing);
+    expect(find.text(t.publicRelayMode), findsOneWidget);
     expect(find.text('Using public relays until you add one.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
