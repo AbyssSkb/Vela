@@ -64,20 +64,27 @@ jobs:
           packages=("$RUNNER_TEMP"/vela-android-smoke/*-android-x64-test.apk)
           [[ ${#packages[@]} == 1 ]] || { echo 'Expected exactly one Android x64 test APK' >&2; exit 1; }
           printf 'APK SHA-256: `%s`\n\n' "$(sha256sum "${packages[0]}" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
-          emulator -avd vela-smoke -no-window -no-audio -no-boot-anim -no-snapshot \
-            -gpu swiftshader_indirect -no-camera-back -no-camera-front -memory 3072 -cores 2 \
+          adb start-server
+          emulator -accel-check
+          emulator -avd vela-smoke -no-window -noaudio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -camera-back none -camera-front none -memory 3072 -cores 2 \
             -accel on > "$RUNNER_TEMP/vela-emulator.log" 2>&1 &
           emulator_pid=$!
           cleanup() {
+            local rc=$?
+            if (( rc != 0 )); then
+              tail -n 100 "$RUNNER_TEMP/vela-emulator.log" || true
+              adb devices -l || true
+            fi
             adb emu kill >/dev/null 2>&1 || true
             kill "$emulator_pid" >/dev/null 2>&1 || true
             wait "$emulator_pid" >/dev/null 2>&1 || true
           }
           trap cleanup EXIT
-          timeout 180 adb wait-for-device
-          deadline=$((SECONDS + 180))
-          until [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; do
-            (( SECONDS < deadline )) || { cat "$RUNNER_TEMP/vela-emulator.log"; exit 1; }
+          deadline=$((SECONDS + 240))
+          until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; do
+            kill -0 "$emulator_pid" 2>/dev/null || { echo 'Emulator exited before startup' >&2; exit 1; }
+            (( SECONDS < deadline )) || { echo 'Emulator boot timed out' >&2; exit 1; }
             sleep 2
           done
           adb shell input keyevent 82
