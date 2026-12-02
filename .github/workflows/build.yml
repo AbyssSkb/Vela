@@ -21,6 +21,10 @@ on:
       public_key:
         type: string
         default: ''
+      credentials_only:
+        description: Verify the protected Android key without compiling packages
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -47,7 +51,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BUILD_REF: ${{ inputs.ref }}
-          TARGET: ${{ inputs.target || 'all' }}
+          TARGET: ${{ inputs.credentials_only && 'android-arm64' || inputs.target || 'all' }}
         run: |
           if [[ "$EVENT_NAME" == pull_request && -z "$BUILD_REF" ]]; then
             python3 tool/release/build_matrix.py --changed-from HEAD^1 --github-output "$GITHUB_OUTPUT"
@@ -87,11 +91,13 @@ jobs:
         id: version
         run: python tool/release/version.py --github-output "$GITHUB_OUTPUT"
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        if: '!inputs.credentials_only'
         with:
           flutter-version: '3.47.9'
           channel: stable
           cache: true
       - name: Install the Rust compiler
+        if: '!inputs.credentials_only'
         run: rustup toolchain install 1.98.1 --profile minimal
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         if: matrix.platform == 'android'
@@ -99,7 +105,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - name: Resolve Kotlin libraries from Maven Central
-        if: matrix.platform == 'android'
+        if: matrix.platform == 'android' && !inputs.credentials_only
         run: |
           gradle_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
           mkdir -p "$gradle_home/init.d"
@@ -117,11 +123,12 @@ jobs:
           }
           GRADLE
       - name: Install Linux build and packaging dependencies
-        if: matrix.platform == 'linux'
+        if: matrix.platform == 'linux' && !inputs.credentials_only
         run: |
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev libnotify-dev libayatana-appindicator3-dev librsvg2-dev libgirepository1.0-dev imagemagick
       - run: flutter pub get --enforce-lockfile
+        if: '!inputs.credentials_only'
       - name: Configure Android release key
         if: inputs.signed && matrix.platform == 'android'
         env:
@@ -134,6 +141,7 @@ jobs:
           keytool -list -keystore android/release.keystore -storetype PKCS12 \
             -alias "$ANDROID_KEY_ALIAS" -storepass:env ANDROID_KEYSTORE_PASSWORD > /dev/null
       - name: Build and validate
+        if: '!inputs.credentials_only'
         env:
           VERSION: ${{ steps.version.outputs.version }}
           BUILD_NUMBER: ${{ steps.version.outputs.build }}
@@ -145,11 +153,11 @@ jobs:
           VELA_PACKAGE: ${{ matrix.package }}
         run: bash tool/release/build.sh
       - name: Mark preview artifacts
-        if: ${{ matrix.package && !inputs.signed }}
+        if: ${{ matrix.package && !inputs.signed && !inputs.credentials_only }}
         run: |
           printf '%s\n' 'Development preview: automatic updates are disabled. Android uses a debug key; do not use this package as a public release.' > dist/PREVIEW.txt
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: matrix.package
+        if: matrix.package && !inputs.credentials_only
         with:
           name: ${{ inputs.signed && 'release' || 'preview' }}-${{ matrix.target }}
           path: dist/*
