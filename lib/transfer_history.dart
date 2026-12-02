@@ -431,6 +431,10 @@ class _TransferHistoryPageState extends State<TransferHistoryPage> {
                         decoration: InputDecoration(
                           hintText: t.searchHistory,
                           border: InputBorder.none,
+                          filled: false,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 8,
+                          ),
                           isDense: true,
                         ),
                       )

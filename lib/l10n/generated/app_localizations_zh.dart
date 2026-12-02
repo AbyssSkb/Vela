@@ -111,7 +111,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sendClipboard => '发送剪贴板';
 
   @override
-  String get chooseDevice => '选择设备';
+  String get chooseDevice => '选择接收设备';
 
   @override
   String get sendSelected => '发送已选内容';
@@ -1024,7 +1024,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get addDeviceAndContinue => '添加设备并继续';
 
   @override
-  String get sendContentReady => '完成';
+  String get tapRecipientToSend => '点选设备即发送。返回可继续编辑文字。';
 
   @override
   String waitingForRecipient(String name) {

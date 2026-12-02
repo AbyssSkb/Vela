@@ -67,6 +67,13 @@ class _AddDeviceDialogState extends State<AddDeviceDialog> {
               TextField(
                 key: const ValueKey('peer-id'),
                 controller: id,
+                autofocus: switch (defaultTargetPlatform) {
+                  TargetPlatform.macOS ||
+                  TargetPlatform.windows ||
+                  TargetPlatform.linux => true,
+                  _ => false,
+                },
+                textInputAction: TextInputAction.done,
                 onChanged: (_) {
                   if (idError != null) setState(() => idError = null);
                 },
@@ -77,12 +84,6 @@ class _AddDeviceDialogState extends State<AddDeviceDialog> {
                   labelText: t.deviceCode,
                   errorText: idError,
                   errorMaxLines: 3,
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 14,
-                  ),
-                  border: const OutlineInputBorder(),
                   suffixIcon: canScan
                       ? IconButton(
                           onPressed: _scan,

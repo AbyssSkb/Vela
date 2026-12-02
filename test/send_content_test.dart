@@ -296,7 +296,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 350));
           await tester.enterText(find.byType(TextField), 'Hello from Vela');
           await tester.pump();
-          final send = find.widgetWithText(FilledButton, 'Done');
+          final send = find.widgetWithText(FilledButton, 'Choose recipient');
           expect(send.hitTestable(), findsOneWidget);
           expect(node.attemptedPath, isNull);
           await tester.tap(send);
@@ -391,10 +391,12 @@ void main() {
           await tester.enterText(find.byType(TextField), 'Hello from Vela');
           await tester.pump();
           expect(find.byType(DropdownButtonFormField<String>), findsNothing);
-          await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+          await tester.tap(
+            find.widgetWithText(FilledButton, 'Choose recipient'),
+          );
           await finishTransition(tester);
           expect(find.byType(AlertDialog), findsNothing);
-          expect(find.text('Choose a device'), findsOneWidget);
+          expect(find.text('Choose recipient'), findsOneWidget);
           expect(find.text('Hello from Vela'), findsNothing);
           expect(node.attemptedPath, isNull);
           await choosePhone(tester);
@@ -406,6 +408,48 @@ void main() {
       );
     },
   );
+
+  testWidgets('back from recipient selection restores the unsent text', (
+    tester,
+  ) async {
+    final node = RecordingNode();
+    await withHomeTestEnvironment(
+      tester,
+      devices: devices,
+      api: fakes.FakeRustApi(node),
+      run: (_) async {
+        await openHome(tester);
+        await tester.tap(find.byKey(const ValueKey('send-text')));
+        await finishTransition(tester);
+        final text = List.filled(60, 'A line with spaces  ').join('\n');
+        final field = find.byType(TextField);
+        await tester.enterText(field, text);
+        await tester.pump();
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await finishTransition(tester);
+        expect(
+          find.byKey(const ValueKey('home-send-recipient')),
+          findsOneWidget,
+        );
+        expect(node.attemptedPath, isNull);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await finishTransition(tester);
+        expect(tester.widget<TextField>(field).controller!.text, text);
+        await tester.tap(find.widgetWithText(FilledButton, 'Choose recipient'));
+        await finishTransition(tester);
+        await tester.binding.handlePopRoute();
+        await finishTransition(tester);
+        expect(tester.widget<TextField>(field).controller!.text, text);
+        await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+        await finishTransition(tester);
+        expect(field, findsNothing);
+        expect(find.byKey(const ValueKey('home-send-recipient')), findsNothing);
+        expect(node.attemptedPath, isNull);
+      },
+    );
+  });
 
   testWidgets('retry keeps the prepared send after another notice', (
     tester,
@@ -422,7 +466,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         await tester.enterText(find.byType(TextField), 'Original retry text');
         await tester.pump();
-        await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+        await tester.tap(find.widgetWithText(FilledButton, 'Choose recipient'));
         await choosePhone(tester);
         final retry = find.text('Retry');
         await waitForHome(tester, () => retry.evaluate().isNotEmpty);
@@ -461,7 +505,9 @@ void main() {
           await tester.pump(const Duration(milliseconds: 300));
           await tester.enterText(find.byType(TextField), 'Check before retry');
           await tester.pump();
-          await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+          await tester.tap(
+            find.widgetWithText(FilledButton, 'Choose recipient'),
+          );
           await choosePhone(tester);
           final retry = find.byKey(const ValueKey('retry-send'));
           await waitForHome(tester, () => retry.evaluate().isNotEmpty);
@@ -510,7 +556,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         await tester.enterText(find.byType(TextField), 'Meeting notes');
         await tester.pump();
-        await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+        await tester.tap(find.widgetWithText(FilledButton, 'Choose recipient'));
         await choosePhone(tester);
         final rejected = find.text('Phone declined the transfer.');
         await waitForHome(tester, () => rejected.evaluate().isNotEmpty);

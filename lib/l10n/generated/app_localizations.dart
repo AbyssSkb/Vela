@@ -299,7 +299,7 @@ abstract class AppLocalizations {
   /// No description provided for @chooseDevice.
   ///
   /// In en, this message translates to:
-  /// **'Choose a device'**
+  /// **'Choose recipient'**
   String get chooseDevice;
 
   /// No description provided for @sendSelected.
@@ -2018,11 +2018,11 @@ abstract class AppLocalizations {
   /// **'Add device and continue'**
   String get addDeviceAndContinue;
 
-  /// No description provided for @sendContentReady.
+  /// No description provided for @tapRecipientToSend.
   ///
   /// In en, this message translates to:
-  /// **'Done'**
-  String get sendContentReady;
+  /// **'Select a device to send your text. Go back to edit.'**
+  String get tapRecipientToSend;
 
   /// No description provided for @waitingForRecipient.
   ///

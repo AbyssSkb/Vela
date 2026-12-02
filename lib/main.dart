@@ -196,6 +196,14 @@ class _VelaAppState extends State<VelaApp> {
       return ThemeData(
         useMaterial3: true,
         colorScheme: scheme,
+        inputDecorationTheme: InputDecorationThemeData(
+          filled: true,
+          fillColor: scheme.surfaceContainerLowest,
+          contentPadding: const EdgeInsets.all(14),
+          border: const OutlineInputBorder(
+            borderRadius: BorderRadius.all(Radius.circular(14)),
+          ),
+        ),
         scaffoldBackgroundColor: brightness == Brightness.light
             ? const Color(0xfff8f9fd)
             : scheme.surface,
@@ -423,7 +431,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   final _cancelledConfirmedRequests = <String>{};
   String? _confirmedServiceRequest;
   TransferJob? _confirmedServiceJob;
-  ({String? name, Future<String>? resolvedName, Completer<String?> recipient})?
+  ({
+    String name,
+    Future<String>? resolvedName,
+    bool backToText,
+    Completer<String?> recipient,
+  })?
   _homeSend;
   ({
     String peer,
@@ -2577,8 +2590,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Future<String?> _chooseHomePeer(
-    String? name, {
+    String name, {
     Future<String>? resolvedName,
+    bool backToText = false,
   }) async {
     if (!mounted || peers.isEmpty || _sendUnavailable) return null;
     final recipient = Completer<String?>();
@@ -2586,12 +2600,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _homeSend = (
         name: name,
         resolvedName: resolvedName,
+        backToText: backToText,
         recipient: recipient,
       );
     });
+    final route = ModalRoute.of(context);
+    bool escape(KeyEvent event) {
+      if (event is! KeyDownEvent ||
+          event.logicalKey != LogicalKeyboardKey.escape ||
+          route?.isCurrent != true) {
+        return false;
+      }
+      _finishHomeSelection();
+      return true;
+    }
+
+    HardwareKeyboard.instance.addHandler(escape);
     try {
       return await recipient.future;
     } finally {
+      HardwareKeyboard.instance.removeHandler(escape);
       if (mounted) setState(() => _homeSend = null);
     }
   }
@@ -2643,16 +2671,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   Future<void> _composeAndSendText() async {
     if (_sendUnavailable || activeSendOperations != 0) return;
-    final text = await _duringSendSelection(
-      () => showDialog<String>(
-        context: context,
-        builder: (_) => const _TextComposeDialog(),
-      ),
-    );
-    if (text == null || !mounted) return;
-    final id = await _duringSendSelection(() => _chooseHomePeer(null));
-    if (id != null && mounted) {
-      await _sendShare(id, PendingShare(text: text, typed: true));
+    final selection = await _duringSendSelection(() async {
+      var draft = '';
+      while (mounted && !_sendUnavailable && peers.isNotEmpty) {
+        final text = await showDialog<String>(
+          context: context,
+          builder: (_) => _TextComposeDialog(draft),
+        );
+        if (text == null || !mounted) return null;
+        draft = text;
+        final peer = await _chooseHomePeer(
+          t.tapRecipientToSend,
+          backToText: true,
+        );
+        if (peer != null) return (peer: peer, text: text);
+      }
+      return null;
+    });
+    if (selection != null && mounted) {
+      await _sendShare(
+        selection.peer,
+        PendingShare(text: selection.text, typed: true),
+      );
     }
   }
 
@@ -4880,7 +4920,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         SliverPadding(
           padding: EdgeInsets.fromLTRB(24, headerTop, 24, headerBottom),
           sliver: SliverToBoxAdapter(
-            child: _buildHomeToolbar(showingGraph, allowGraph: !largeText),
+            child: _homeSend == null
+                ? _buildHomeToolbar(showingGraph, allowGraph: !largeText)
+                : Semantics(
+                    header: true,
+                    child: Text(
+                      t.chooseDevice,
+                      style: Theme.of(context).textTheme.headlineSmall
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ),
           ),
         ),
         if (node == null && error == null)
@@ -5160,6 +5209,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   Widget _buildHomeSendNotice() {
     final send = _homeSend!;
+    final theme = Theme.of(context).textTheme;
+    Widget detail(String label) => Text(
+      label,
+      style: theme.bodySmall,
+      maxLines: send.backToText ? null : 1,
+      overflow: send.backToText ? null : TextOverflow.ellipsis,
+    );
     return ActivityNotice(
       child: Row(
         key: const ValueKey('home-send-recipient'),
@@ -5171,24 +5227,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(t.chooseDevice),
-                  if (send.name case final name?)
+                  if (send.backToText)
+                    Text(t.textContent, style: theme.titleSmall),
+                  if (send.resolvedName case final future?)
                     FutureBuilder<String>(
-                      future: send.resolvedName,
-                      builder: (context, snapshot) => Text(
-                        snapshot.data ?? name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
+                      future: future,
+                      builder: (_, snapshot) =>
+                          detail(snapshot.data ?? send.name),
+                    )
+                  else
+                    detail(send.name),
                 ],
               ),
             ),
           ),
           IconButton(
-            tooltip: t.cancel,
+            tooltip: send.backToText
+                ? MaterialLocalizations.of(context).backButtonTooltip
+                : t.cancel,
             onPressed: _finishHomeSelection,
-            icon: const Icon(Icons.close_rounded),
+            icon: Icon(
+              send.backToText ? Icons.arrow_back_rounded : Icons.close_rounded,
+            ),
           ),
         ],
       ),
@@ -5497,14 +5557,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 }
 
 class _TextComposeDialog extends StatefulWidget {
-  const _TextComposeDialog();
+  const _TextComposeDialog(this.draft);
+  final String draft;
 
   @override
   State<_TextComposeDialog> createState() => _TextComposeDialogState();
 }
 
 class _TextComposeDialogState extends State<_TextComposeDialog> {
-  final controller = TextEditingController();
+  late final controller = TextEditingController.fromValue(
+    TextEditingValue(
+      text: widget.draft,
+      selection: TextSelection.collapsed(offset: widget.draft.length),
+    ),
+  );
+  late bool hasText = widget.draft.isNotEmpty;
   String? error;
 
   @override
@@ -5516,6 +5583,7 @@ class _TextComposeDialogState extends State<_TextComposeDialog> {
   void _submit() {
     final t = AppLocalizations.of(context)!;
     final text = controller.text;
+    if (text.isEmpty) return;
     if (utf8.encode(text).length > 1024 * 1024) {
       setState(() => error = t.textTooLarge);
     } else {
@@ -5531,32 +5599,31 @@ class _TextComposeDialogState extends State<_TextComposeDialog> {
       title: Text(t.sendText),
       content: SizedBox(
         width: 480,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextField(
-              controller: controller,
-              autofocus: true,
-              minLines: 4,
-              maxLines: 12,
-              decoration: InputDecoration(hintText: t.enterText),
-              onChanged: (_) => setState(() => error = null),
+        child: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.enter, meta: true):
+                _submit,
+            const SingleActivator(LogicalKeyboardKey.enter, control: true):
+                _submit,
+          },
+          child: TextField(
+            controller: controller,
+            autofocus: true,
+            minLines: 4,
+            maxLines: 12,
+            decoration: InputDecoration(
+              hintText: t.enterText,
+              errorText: error,
+              errorMaxLines: 3,
             ),
-            if (error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    error!,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                ),
-              ),
-          ],
+            onChanged: (value) {
+              if (error == null && hasText == value.isNotEmpty) return;
+              setState(() {
+                hasText = value.isNotEmpty;
+                error = null;
+              });
+            },
+          ),
         ),
       ),
       actions: [
@@ -5565,8 +5632,8 @@ class _TextComposeDialogState extends State<_TextComposeDialog> {
           child: Text(t.cancel),
         ),
         FilledButton(
-          onPressed: controller.text.isEmpty ? null : _submit,
-          child: Text(t.sendContentReady),
+          onPressed: hasText ? _submit : null,
+          child: Text(t.chooseDevice),
         ),
       ],
     );

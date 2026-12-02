@@ -111,7 +111,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sendClipboard => 'Send clipboard';
 
   @override
-  String get chooseDevice => 'Choose a device';
+  String get chooseDevice => 'Choose recipient';
 
   @override
   String get sendSelected => 'Send selected item';
@@ -1091,7 +1091,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get addDeviceAndContinue => 'Add device and continue';
 
   @override
-  String get sendContentReady => 'Done';
+  String get tapRecipientToSend =>
+      'Select a device to send your text. Go back to edit.';
 
   @override
   String waitingForRecipient(String name) {
