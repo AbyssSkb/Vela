@@ -159,7 +159,7 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
       ProcessInfo.processInfo.endActivity(activity)
       backgroundActivity = nil
     }
-    updateMenuLight()
+    updateStatusItem()
   }
 
   static func isLoginLaunch(_ event: NSAppleEventDescriptor?) -> Bool {
@@ -217,7 +217,7 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
       RunLoop.main.add(timer, forMode: .common)
       finderDragTimer = timer
     }
-    updateMenuLight()
+    updateStatusItem()
   }
 
   func menuNeedsUpdate(_ menu: NSMenu) {
@@ -600,7 +600,7 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
     guard let selection = item.representedObject as? MenuFileSelection,
       let window = NSApp.windows.compactMap({ $0 as? MainFlutterWindow }).first else { return }
     menuSendError = nil
-    updateMenuLight()
+    updateStatusItem()
     if selection.peer == nil { showWindow() }
     window.sendMenuFiles(selection.files, to: selection.peer) { [weak self] error in
       guard let self else { return }
@@ -677,7 +677,7 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
   func decideMenuOffer(_ id: String, accepted: Bool) {
     guard let offer = menuOffer, offer.id == id else { return }
     menuOffer = nil
-    updateMenuLight()
+    updateStatusItem()
     offer.decide(id, accepted)
   }
 
@@ -724,14 +724,14 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
   func setIncoming(_ incoming: Bool) {
     self.incoming = incoming
     if !incoming { menuOffer = nil }
-    updateMenuLight()
+    updateStatusItem()
   }
 
   func setNodeStatus(_ status: String) {
     guard ["starting", "ready", "failed"].contains(status) else { return }
     nodeStatus = status
     if status != "ready" { menuDevices = [] }
-    updateMenuLight()
+    updateStatusItem()
   }
 
   func setMenuDevices(_ devices: [[String: String]]) {
@@ -746,25 +746,25 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
       completed = false
       menuSendError = nil
     }
-    updateMenuLight()
+    updateStatusItem()
   }
 
   func finishTransfer(inBackground: Bool) {
     transferring = false
     menuSendError = nil
     completed = inBackground
-    updateMenuLight()
+    updateStatusItem()
   }
 
   func clearTransferCompletion() {
     guard completed else { return }
     completed = false
-    updateMenuLight()
+    updateStatusItem()
   }
 
   func setMenuLanguage(_ language: String) {
     menuLanguage = language
-    updateMenuLight()
+    updateStatusItem()
   }
 
   private func menuDescription(_ status: String) -> String {
@@ -781,7 +781,7 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
     }
   }
 
-  func updateMenuLight() {
+  func updateStatusItem() {
     guard let button = statusItem?.button else { return }
     updateStatusButton(button, status: menuStatus)
     if let openStatusMenu { menuNeedsUpdate(openStatusMenu) }
