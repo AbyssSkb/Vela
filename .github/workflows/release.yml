@@ -87,6 +87,9 @@ jobs:
   packages:
     needs: [prepare, validation, ios-preview]
     uses: ./.github/workflows/build.yml
+    # GitHub's reusable workflow environment secrets are unavailable unless
+    # the caller enables inheritance, even for a job with environment: release.
+    secrets: inherit
     with:
       ref: ${{ needs.prepare.outputs.commit }}
       signed: true

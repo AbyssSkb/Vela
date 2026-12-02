@@ -72,7 +72,7 @@ Set the secrets under **Repository Settings → Environments → release → Env
 
 Set `VELA_UPDATE_PUBLIC_KEY` to the raw 32-byte Ed25519 public key encoded in Base64. The release workflow checks that this value matches the private key. Protect the `release` environment and keep signing material outside PR jobs.
 
-If repository-wide secrets are used, migrate the same original values to the protected environment. Deliberately rotating either signing identity breaks upgrade compatibility; only do so with maintainer authorization and a new trust baseline. Run the **Release credentials** workflow on `main` after configuring secrets; it validates both signing keys without building or publishing anything. Remove repository-wide copies only after the protected credentials pass. `main` requires the three Actions aggregate checks and PRs; version tags are immutable. The `release` environment allows `main` and `v*` tags only and requires maintainer approval.
+If repository-wide secrets are used, migrate the same original values to the protected environment. Deliberately rotating either signing identity breaks upgrade compatibility; only do so with maintainer authorization and a new trust baseline. Run the **Release credentials** workflow on `main` after configuring secrets; it validates both signing keys and proves the reusable package job can access the protected Android key, without compiling or publishing anything. Remove repository-wide copies only after the protected credentials pass. `main` requires the three Actions aggregate checks and PRs; version tags are immutable. The `release` environment allows `main` and `v*` tags only and requires maintainer approval.
 
 For the first release, create the keys in a private directory outside the checkout.
 
