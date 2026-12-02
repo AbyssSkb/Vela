@@ -14,6 +14,18 @@ private final class ReceiptTestDelegate: AppDelegate {
   override func revealReceiptFiles(_ urls: [URL]) { revealed = urls }
 }
 
+private final class MenuSendTestDelegate: AppDelegate {
+  var panel: NSOpenPanel?
+  var finishPanel: (([URL]?) -> Void)?
+  var sent: [MenuFileSelection] = []
+
+  override func presentMenuFilePanel(_ panel: NSOpenPanel, completion: @escaping ([URL]?) -> Void) {
+    self.panel = panel
+    finishPanel = completion
+  }
+  override func sendMenuFiles(_ selection: MenuFileSelection) { sent.append(selection) }
+}
+
 class RunnerTests: XCTestCase {
 
   @MainActor
@@ -39,8 +51,9 @@ class RunnerTests: XCTestCase {
 
     app.menuNeedsUpdate(menu)
 
-    XCTAssertEqual(menu.items.map(\.title), ["Send files…", "Open received folder", "Show Vela", "Quit Vela"])
-    XCTAssertTrue(menu.items.allSatisfy(\.isEnabled))
+    XCTAssertEqual(menu.items.first?.title, "Add a device…")
+    XCTAssertTrue(menu.items.first?.isEnabled == true)
+    XCTAssertTrue(menu.item(withTitle: "Send files…")?.isEnabled == true)
   }
 
   func testPairedDevicesAppearUnderRequestsAndClearOnNodeRestart() {
@@ -49,14 +62,14 @@ class RunnerTests: XCTestCase {
     let menu = NSMenu()
     app.menuWillOpen(menu)
     app.setMenuDevices([
-      ["name": "Phone", "presence": "reachable", "label": "Reachable"],
-      ["name": "Tablet", "presence": "unavailable", "label": "Temporarily unreachable"],
-      ["name": "Laptop", "presence": "unknown", "label": "Checking"],
+      ["id": "a", "name": "Phone", "presence": "reachable", "label": "Reachable"],
+      ["id": "b", "name": "Tablet", "presence": "unavailable", "label": "Temporarily unreachable"],
+      ["id": "c", "name": "Laptop", "presence": "unknown", "label": "Checking"],
     ])
-    XCTAssertEqual(Array(menu.items.prefix(3).map(\.title)), ["Phone", "Tablet", "Laptop"])
-    XCTAssertEqual(menu.items.first?.view?.accessibilityLabel(), "Phone, Reachable")
-    XCTAssertTrue(menu.items.prefix(3).allSatisfy { $0.view != nil && $0.action == nil })
-    XCTAssertTrue(menu.items[3].isSeparatorItem)
+    XCTAssertEqual(Array(menu.items.prefix(4).map(\.title)), ["Send files to", "Phone…", "Tablet…", "Laptop…"])
+    XCTAssertEqual(menu.items[1].accessibilityHelp(), "Reachable")
+    XCTAssertTrue(menu.items[1...3].allSatisfy { $0.image != nil && $0.isEnabled && $0.action != nil })
+    XCTAssertTrue(menu.items[4].isSeparatorItem)
     app.setMenuOffer(["id": "request", "title": "Incoming file"]) { _, _ in }
     app.menuNeedsUpdate(menu)
     XCTAssertEqual(menu.items.first?.title, "Incoming file")
@@ -64,7 +77,34 @@ class RunnerTests: XCTestCase {
     app.setIncoming(false)
     app.setNodeStatus("starting")
     app.menuNeedsUpdate(menu)
-    XCTAssertEqual(menu.items.first?.title, "Send files…")
+    XCTAssertEqual(menu.items.first?.title, "Add a device…")
+  }
+
+  @MainActor
+  func testDeviceFirstSendWaitsForConfirmationAndKeepsTheChosenPeer() throws {
+    let app = MenuSendTestDelegate()
+    let menu = NSMenu()
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try Data("Meeting notes".utf8).write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+    app.setMenuLanguage("zh")
+    app.setMenuDevices([
+      ["id": "office", "name": "办公平板"], ["id": "home", "name": "客厅平板"],
+    ])
+    app.menuNeedsUpdate(menu)
+    let item = try XCTUnwrap(menu.item(withTitle: "客厅平板…"))
+    let action = try XCTUnwrap(item.action)
+    XCTAssertTrue(NSApp.sendAction(action, to: item.target, from: item))
+    XCTAssertEqual(app.panel?.message, "发送给「客厅平板」")
+    XCTAssertEqual(app.panel?.prompt, "发送")
+    try XCTUnwrap(app.finishPanel)(nil)
+    XCTAssertTrue(app.sent.isEmpty)
+
+    XCTAssertTrue(NSApp.sendAction(action, to: item.target, from: item))
+    XCTAssertTrue(app.sent.isEmpty)
+    try XCTUnwrap(app.finishPanel)([file])
+    XCTAssertEqual(app.sent.map(\.peer), ["home"])
+    XCTAssertEqual(app.sent.first?.files.first?["path"] as? String, file.path)
   }
 
   func testFileTargetMenuShowsTheFileAndOffersPairedDevices() {
@@ -147,10 +187,8 @@ class RunnerTests: XCTestCase {
         args["link"] = candidate
         app.recordMenuReceipt(args, inBackground: true)
         app.menuNeedsUpdate(menu)
-        XCTAssertEqual(menu.items.map(\.title), [
-          "Sender", accept, decline, "", "Newest receipt", zh ? openZH : openEN, zh ? copyZH : copyEN,
-          "", zh ? "发送文件…" : "Send files…", zh ? "打开接收文件夹" : "Open received folder",
-          zh ? "显示 Vela" : "Show Vela", zh ? "退出 Vela" : "Quit Vela",
+        XCTAssertEqual(menu.items.prefix(8).map(\.title), [
+          "Sender", accept, decline, "", "Newest receipt", zh ? openZH : openEN, zh ? copyZH : copyEN, "",
         ])
         XCTAssertNotNil(menu.items[4].view)
         let open = menu.items[5], copy = menu.items[6]
