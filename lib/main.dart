@@ -52,6 +52,7 @@ import 'device_graph.dart';
 import 'home_responsive_layout.dart';
 import 'home_device_widgets.dart';
 import 'home_toolbar.dart';
+import 'page_layout.dart';
 import 'device_pair_dialog.dart';
 import 'settings_page.dart';
 import 'app_update.dart';
@@ -2682,7 +2683,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         if (text == null || !mounted) return null;
         draft = text;
         final peer = await _chooseHomePeer(
-          t.tapRecipientToSend,
+          _textPreview(text, 100).replaceAll(RegExp(r'\s+'), ' '),
           backToText: true,
         );
         if (peer != null) return (peer: peer, text: text);
@@ -4863,7 +4864,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 ),
               );
             }, childCount: peers.length);
-            if (DesktopPlatform.isDesktop &&
+            if (_homeSend == null &&
+                DesktopPlatform.isDesktop &&
                 !largeText &&
                 constraints.crossAxisExtent >= 512) {
               return SliverGrid(
@@ -4878,23 +4880,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             return SliverList(delegate: cards);
           },
         ),
-      if (!showingGraph)
-        SliverToBoxAdapter(
-          child: SizedBox(
-            // Keep the last recipient reachable above the send controls.
-            height: _homeSend == null
-                ? 32
-                : MediaQuery.textScalerOf(context).scale(56) + 48,
-          ),
-        ),
+      if (!showingGraph) const SliverToBoxAdapter(child: SizedBox(height: 32)),
     ];
   }
 
   Widget _buildDeviceViewport(BuildContext context, BoxConstraints viewport) {
+    final largeText = HomeSendButton.usesLargeLabels(context);
+    if (_homeSend != null) return _buildHomeRecipientPicker(largeText);
     final wide = viewport.maxWidth >= 700;
     final desktop = DesktopPlatform.isDesktop;
     final sideBySide = wide && !desktop;
-    final largeText = HomeSendButton.usesLargeLabels(context);
     final compactHeader = wide && viewport.maxHeight < 500 && !Platform.isMacOS;
     final headerTop = Platform.isMacOS
         ? 44.0
@@ -4921,16 +4916,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         SliverPadding(
           padding: EdgeInsets.fromLTRB(24, headerTop, 24, headerBottom),
           sliver: SliverToBoxAdapter(
-            child: _homeSend == null
-                ? _buildHomeToolbar(showingGraph, allowGraph: !largeText)
-                : Semantics(
-                    header: true,
-                    child: Text(
-                      t.chooseDevice,
-                      style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                  ),
+            child: _buildHomeToolbar(showingGraph, allowGraph: !largeText),
           ),
         ),
         if (node == null && error == null)
@@ -4952,13 +4938,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           EmptyDevicesSliver(
             onAddDevice: _deviceActionsBlocked ? null : _addDevice,
             onShowCode: _showMyDeviceDialog,
-          )
-        else if (largeText && _homeSend != null)
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            sliver: SliverMainAxisGroup(
-              slivers: _deviceSlivers(false, largeText: true),
-            ),
           )
         else
           SliverLayoutBuilder(
@@ -5122,7 +5101,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ),
           )
         : _homeSend != null
-        ? _buildHomeSendNotice()
+        ? null
         : _failedSend != null
         ? _buildSendRetryNotice()
         : pendingShare != null
@@ -5208,50 +5187,44 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildHomeSendNotice() {
+  Widget _buildHomeRecipientPicker(bool largeText) {
     final send = _homeSend!;
-    final theme = Theme.of(context).textTheme;
-    Widget detail(String label) => Text(
-      label,
-      style: theme.bodySmall,
-      maxLines: send.backToText ? null : 1,
-      overflow: send.backToText ? null : TextOverflow.ellipsis,
+    Widget summary(String label) => PageStatus(
+      icon: send.backToText ? Icons.notes_rounded : Icons.outbox_outlined,
+      title: send.backToText ? t.pendingContent(t.textContent) : label,
+      detail: send.backToText ? label : null,
     );
-    return ActivityNotice(
-      child: Row(
-        key: const ValueKey('home-send-recipient'),
-        children: [
-          Expanded(
-            child: Semantics(
-              liveRegion: true,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (send.backToText)
-                    Text(t.textContent, style: theme.titleSmall),
-                  if (send.resolvedName case final future?)
-                    FutureBuilder<String>(
-                      future: future,
-                      builder: (_, snapshot) =>
-                          detail(snapshot.data ?? send.name),
-                    )
-                  else
-                    detail(send.name),
-                ],
-              ),
+    return PageLayout(
+      header: PageHeader(t.chooseDevice),
+      body: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: CustomScrollView(
+          key: const ValueKey('home-send-recipient'),
+          slivers: [
+            SliverList.list(
+              children: [
+                if (send.resolvedName case final future?)
+                  FutureBuilder<String>(
+                    future: future,
+                    builder: (_, snapshot) =>
+                        summary(snapshot.data ?? send.name),
+                  )
+                else
+                  summary(send.name),
+                if (send.backToText)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text(
+                      t.tapRecipientToSend,
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                  ),
+                const SizedBox(height: 12),
+              ],
             ),
-          ),
-          IconButton(
-            tooltip: send.backToText
-                ? MaterialLocalizations.of(context).backButtonTooltip
-                : t.cancel,
-            onPressed: _finishHomeSelection,
-            icon: Icon(
-              send.backToText ? Icons.arrow_back_rounded : Icons.close_rounded,
-            ),
-          ),
-        ],
+            ..._deviceSlivers(false, largeText: largeText),
+          ],
+        ),
       ),
     );
   }

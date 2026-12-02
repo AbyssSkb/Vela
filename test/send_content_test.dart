@@ -397,7 +397,8 @@ void main() {
           await finishTransition(tester);
           expect(find.byType(AlertDialog), findsNothing);
           expect(find.text('Choose recipient'), findsOneWidget);
-          expect(find.text('Hello from Vela'), findsNothing);
+          expect(find.text('Hello from Vela').hitTestable(), findsOneWidget);
+          expect(find.byKey(const ValueKey('send-file')), findsNothing);
           expect(node.attemptedPath, isNull);
           await choosePhone(tester);
           await waitForSend(tester);
@@ -435,6 +436,11 @@ void main() {
         );
         expect(node.attemptedPath, isNull);
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await finishTransition(tester);
+        expect(tester.widget<TextField>(field).controller!.text, text);
+        await tester.tap(find.widgetWithText(FilledButton, 'Choose recipient'));
+        await finishTransition(tester);
+        await tester.tap(find.byType(BackButton));
         await finishTransition(tester);
         expect(tester.widget<TextField>(field).controller!.text, text);
         await tester.tap(find.widgetWithText(FilledButton, 'Choose recipient'));
@@ -640,19 +646,33 @@ void main() {
         tester.platformDispatcher.textScaleFactorTestValue = 2;
         await tester.pump();
         await tester.tap(find.byKey(const ValueKey('send-file')));
-        final firstDevice = find.byKey(const ValueKey('peer-${fakes.peerId}'));
-        await waitForHome(tester, () => firstDevice.evaluate().isNotEmpty);
+        final selection = find.byKey(const ValueKey('home-send-recipient'));
+        await waitForHome(tester, () => selection.evaluate().isNotEmpty);
         await finishTransition(tester);
-        await tester.ensureVisible(firstDevice);
-        await tester.pump();
-        expect(firstDevice.hitTestable(), findsOneWidget);
-        expect(find.textContaining('aaaaaaaa…aaaaaaaa'), findsOneWidget);
-        expect(node.attemptedPath, isNull);
         expect(
           find.text('Trip itinerary and accommodation confirmations.pdf'),
           findsOneWidget,
         );
-        await tester.ensureVisible(find.textContaining('cccccccc…cccccccc'));
+        final list = find.descendant(
+          of: selection,
+          matching: find.byType(Scrollable),
+        );
+        final firstDevice = find.byKey(const ValueKey('peer-${fakes.peerId}'));
+        await tester.scrollUntilVisible(
+          firstDevice.hitTestable(),
+          120,
+          scrollable: list,
+        );
+        await tester.pump();
+        expect(firstDevice.hitTestable(), findsOneWidget);
+        expect(find.textContaining('aaaaaaaa…aaaaaaaa'), findsOneWidget);
+        expect(node.attemptedPath, isNull);
+        await tester.scrollUntilVisible(
+          find.textContaining('cccccccc…cccccccc').hitTestable(),
+          120,
+          scrollable: list,
+        );
+        await tester.pump();
         expect(
           find.textContaining('cccccccc…cccccccc').hitTestable(),
           findsOneWidget,
