@@ -96,8 +96,11 @@ def ready(root):
     return bool(labeled_nodes(root, 'Connect your devices') and labeled_nodes(root, 'Device code'))
 
 
-def launch():
-    output = adb('shell', 'am', 'start', '-W', '-n', ACTIVITY)
+def launch(clear_task=False):
+    # FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_CLEAR_TASK finishes the existing
+    # task before launching a new Activity, without force-stopping the app.
+    flags = ('-f', '0x10008000') if clear_task else ()
+    output = adb('shell', 'am', 'start', '-W', *flags, '-n', ACTIVITY)
     if 'Status: ok' not in output:
         raise RuntimeError(f'Android failed to start Vela: {output}')
     return wait_ui(ready, 'Vela device home')
@@ -131,21 +134,17 @@ def destruction_count():
 def smoke(apk: Path):
     adb('install', '-g', apk, timeout=120)
     initial = read_identity(launch())
-    try:
-        # Run ten ordinary cycles and ten cycles with Android's actual developer
-        # option that destroys an activity whenever the user leaves it.
-        for cycle in range(20):
-            if cycle == 10:
-                adb('shell', 'settings', 'put', 'global', 'always_finish_activities', '1')
-            before = destruction_count() if cycle >= 10 else None
-            adb('shell', 'input', 'keyevent', 'KEYCODE_HOME')
-            wait_for(lambda: is_foreground() is False, 'Vela background transition', 15)
-            if before is not None:
-                wait_for(lambda: destruction_count() > before, 'Android activity destruction', 20)
-            launch()
-            print(f'Foreground/background cycle {cycle + 1}/20 passed', flush=True)
-    finally:
-        adb('shell', 'settings', 'put', 'global', 'always_finish_activities', '0')
+    # Ten ordinary home/reopen cycles, followed by ten task-clearing
+    # relaunches. The app-side onDestroy event must actually be observed.
+    for cycle in range(20):
+        recreate = cycle >= 10
+        before = destruction_count() if recreate else None
+        adb('shell', 'input', 'keyevent', 'KEYCODE_HOME')
+        wait_for(lambda: is_foreground() is False, 'Vela background transition', 15)
+        launch(clear_task=recreate)
+        if before is not None:
+            wait_for(lambda: destruction_count() > before, 'Android activity destruction', 20)
+        print(f'Foreground/background cycle {cycle + 1}/20 passed', flush=True)
 
     # Force-stop is a real process termination, not a pending-transfer crash.
     for cycle in range(3):
