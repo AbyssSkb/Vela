@@ -658,15 +658,21 @@ void main() {
           matching: find.byType(Scrollable),
         );
         final firstDevice = find.byKey(const ValueKey('peer-${fakes.peerId}'));
-        await tester.scrollUntilVisible(firstDevice, 120, scrollable: list);
+        await tester.scrollUntilVisible(
+          firstDevice.hitTestable(),
+          120,
+          scrollable: list,
+        );
+        await tester.pump();
         expect(firstDevice.hitTestable(), findsOneWidget);
         expect(find.textContaining('aaaaaaaa…aaaaaaaa'), findsOneWidget);
         expect(node.attemptedPath, isNull);
         await tester.scrollUntilVisible(
-          find.textContaining('cccccccc…cccccccc'),
+          find.textContaining('cccccccc…cccccccc').hitTestable(),
           120,
           scrollable: list,
         );
+        await tester.pump();
         expect(
           find.textContaining('cccccccc…cccccccc').hitTestable(),
           findsOneWidget,
