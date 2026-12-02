@@ -8,16 +8,18 @@ import subprocess
 import tempfile
 from textwrap import dedent
 import unittest
+from unittest.mock import patch
 
 from acceptance import PLATFORMS, PREVIEWS, RECOVERY, SCENARIOS
 from feeds import generate, public_key, required_artifacts, signed_json
 from android_signing import RELEASE_CERT_SHA256, configure, verify_release_signer
 from macos_entitlements import validate as validate_macos_entitlements
 from version import precedence, read_version
+from verify_signing import verify_credentials
 
 
 class ReleaseTests(unittest.TestCase):
-    def test_android_release_requires_only_the_published_signer(self):
+    def test_android_release_requires_only_the_configured_signer(self):
         report = f"Signer #1 certificate SHA-256 digest: {RELEASE_CERT_SHA256}\n"
         verify_release_signer(report)
         v2_report = report.replace("Signer #1", "V2 Signer:")
@@ -32,6 +34,47 @@ class ReleaseTests(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 verify_release_signer(invalid)
+
+    @unittest.skipUnless(shutil.which('keytool'), 'Java keytool required')
+    def test_credential_check_verifies_actual_signing_keys(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            key = root / 'update.pem'
+            subprocess.run(['openssl', 'genpkey', '-algorithm', 'Ed25519',
+                            '-out', str(key)], check=True)
+            keystore = root / 'fixture.p12'
+            password = 'fixture-password'
+            java_env = os.environ | {'FIXTURE_PASSWORD': password}
+            args = ['keytool', '-storetype', 'PKCS12', '-keystore', str(keystore),
+                    '-alias', 'fixture', '-storepass:env', 'FIXTURE_PASSWORD']
+            subprocess.run([*args, '-genkeypair', '-keyalg', 'RSA', '-keysize',
+                            '2048', '-validity', '10', '-dname', 'CN=Test Fixture',
+                            '-keypass:env', 'FIXTURE_PASSWORD', '-noprompt'],
+                           env=java_env, check=True, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
+            cert = subprocess.check_output([*args, '-exportcert'], env=java_env)
+            expected = public_key(key)
+            environment = {
+                'UPDATE_PRIVATE_KEY_PEM': key.read_text(),
+                'EXPECTED_PUBLIC_KEY': expected,
+                'ANDROID_KEYSTORE_BASE64': base64.b64encode(keystore.read_bytes()).decode(),
+                'ANDROID_KEYSTORE_PASSWORD': password,
+                'ANDROID_KEY_ALIAS': 'fixture',
+                'ANDROID_KEY_PASSWORD': password,
+            }
+            with patch('verify_signing.RELEASE_CERT_SHA256', hashlib.sha256(cert).hexdigest()):
+                self.assertEqual(verify_credentials(environment), expected)
+                with self.assertRaisesRegex(ValueError, 'must match'):
+                    verify_credentials(environment | {'EXPECTED_PUBLIC_KEY': 'wrong'})
+                with self.assertRaisesRegex(ValueError, 'cannot be accessed'):
+                    verify_credentials(environment | {'ANDROID_KEYSTORE_PASSWORD': 'wrong-password'})
+                with self.assertRaisesRegex(ValueError, 'cannot be accessed'):
+                    verify_credentials(environment | {'ANDROID_KEY_PASSWORD': 'wrong-password'})
+                with self.assertRaises(ValueError):
+                    verify_credentials(environment | {'ANDROID_KEY_ALIAS': ''})
+            with patch('verify_signing.RELEASE_CERT_SHA256', '0' * 64):
+                with self.assertRaisesRegex(ValueError, 'certificate does not match'):
+                    verify_credentials(environment)
 
     def test_macos_package_rejects_unexpanded_or_missing_sandbox_entitlements(self):
         info = {'CFBundleIdentifier': 'com.example.vela'}

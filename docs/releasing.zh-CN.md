@@ -71,7 +71,7 @@
 
 将 `VELA_UPDATE_PUBLIC_KEY` 设为原始 32 字节 Ed25519 公钥的 Base64。发布工作流会核对它与私钥是否对应。保护 `release` 环境，PR 工作流使用预览配置。
 
-如果之前使用仓库级 secrets，将原有值重新录入受保护的发布环境。核对固定更新公钥和 Android 发行签名与现有公开版一致后，再删除仓库级副本；迁移时不要新建密钥。`main` 要求通过三个 Actions 汇总检查及 PR，版本标签不可改写。`release` 环境只允许 `main` 和 `v*` 标签，且需维护者批准。
+若仍使用仓库级 secrets，应将原值迁移到受保护的环境。主动轮换任何签名身份都会破坏升级兼容性，仅在维护者明确授权且建立新信任基线时执行。配置后在 `main` 手动运行 **Release credentials** 工作流；它会验证两套签名密钥，不构建、不发布。验证通过后再删除仓库级副本。`main` 要求通过三个 Actions 汇总检查及 PR，版本标签不可改写。`release` 环境只允许 `main` 和 `v*` 标签，且需维护者批准。
 
 首个版本的密钥在仓库之外的私密目录生成。
 
@@ -87,7 +87,7 @@ keytool -genkeypair -keystore vela-release.jks -alias vela -keyalg RSA -keysize 
 python3 tool/release/feeds.py --key /path/to/private/vela-update.pem --print-public-key
 ```
 
-覆盖升级依赖相同的应用标识、Android 签名密钥和固定更新公钥。从 Android 调试签名版换到公开版时，先备份收到的文件，再卸载旧版并安装公开版。
+覆盖升级依赖相同的应用标识、Android 签名密钥和固定更新公钥。beta.12 之后有意重置了签名信任：beta.12 及更早版本无法验证新密钥签名的更新，Android 必须先卸载旧版再安装新签名 APK。先备份已收到的文件。首个新签名版本应作为 beta 发布，建立后续稳定版覆盖升级验收的新基线。
 
 ## 构建和更新配置
 

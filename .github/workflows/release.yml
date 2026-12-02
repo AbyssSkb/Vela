@@ -46,46 +46,31 @@ jobs:
         run: test "$GITHUB_REF" = "refs/tags/$TAG"
       - name: Verify candidate belongs to protected main
         run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
-      - name: Validate version and release credentials
+      - name: Validate version
         id: version
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
-          UPDATE_PRIVATE_KEY_PEM: ${{ secrets.UPDATE_PRIVATE_KEY_PEM }}
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          python tool/release/version.py --tag "$TAG" --github-output "$GITHUB_OUTPUT"
-          python - <<'PY'
-          import os
-          names = ('UPDATE_PRIVATE_KEY_PEM', 'ANDROID_KEYSTORE_BASE64', 'ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD')
-          missing = [name for name in names if not os.environ.get(name)]
-          if missing:
-              raise SystemExit('Configure protected release secrets: ' + ', '.join(missing))
-          PY
+        run: python tool/release/version.py --tag "$TAG" --github-output "$GITHUB_OUTPUT"
       - name: Check the release version against published versions
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ steps.version.outputs.tag }}
         run: python tool/release/publication.py check-version "$TAG"
-      - name: Validate pinned update key
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Validate pinned release signing credentials
         id: key
         env:
           UPDATE_PRIVATE_KEY_PEM: ${{ secrets.UPDATE_PRIVATE_KEY_PEM }}
           EXPECTED_PUBLIC_KEY: ${{ vars.VELA_UPDATE_PUBLIC_KEY }}
-        run: |
-          umask 077
-          key="$RUNNER_TEMP/vela-update.pem"
-          trap 'rm -f "$key"' EXIT
-          printf '%s\n' "$UPDATE_PRIVATE_KEY_PEM" > "$key"
-          actual=$(python tool/release/feeds.py --key "$key" --print-public-key)
-          if [[ -z "$EXPECTED_PUBLIC_KEY" || "$actual" != "$EXPECTED_PUBLIC_KEY" ]]; then
-            echo 'VELA_UPDATE_PUBLIC_KEY must match the release signing key.' >&2
-            exit 1
-          fi
-          printf 'public_key=%s\n' "$actual" >> "$GITHUB_OUTPUT"
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: python3 tool/release/verify_signing.py
 
   validation:
     needs: prepare

@@ -8,12 +8,14 @@ Download the package for your device from a versioned release. The release page 
 
 | Platform | Install |
 | --- | --- |
-| Android | Open the ARM64 APK and follow the system prompts. If you are switching from a debug-signed build, save received files before uninstalling it. Uninstalling can remove your app-local identity, pairings, and history. |
+| Android | Open the ARM64 APK and follow the system prompts. When switching from a debug-signed build or beta.12 and earlier to a new-key build, save received files before uninstalling the old version. Uninstalling can remove your app-local identity, pairings, and history. |
 | macOS | Open the DMG for Apple silicon or Intel and copy Vela into a writable Applications folder. Follow the release notes for the system's first-open prompt. |
 | Windows | Run the x64 setup EXE to install Vela for your user account. |
 | Linux | Make the x64 AppImage executable and keep it in a writable location. Vela uses the desktop's Secret Service keyring for device identity. Keep the AppImage at the same path if you enable launch at login. |
 
 The installation workflow also provides seven-day development previews. They use debug signing on Android and have app updates disabled. [Development builds](https://github.com/AbyssSkb/Vela/actions/workflows/build.yml)
+
+Beta.12 and earlier cannot authenticate updates signed with the new update key. When a new-key release is available, download its installer manually rather than relying on the old in-app updater.
 
 ## Pair devices
 
