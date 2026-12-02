@@ -646,19 +646,27 @@ void main() {
         tester.platformDispatcher.textScaleFactorTestValue = 2;
         await tester.pump();
         await tester.tap(find.byKey(const ValueKey('send-file')));
-        final firstDevice = find.byKey(const ValueKey('peer-${fakes.peerId}'));
-        await waitForHome(tester, () => firstDevice.evaluate().isNotEmpty);
+        final selection = find.byKey(const ValueKey('home-send-recipient'));
+        await waitForHome(tester, () => selection.evaluate().isNotEmpty);
         await finishTransition(tester);
-        await tester.ensureVisible(firstDevice);
-        await tester.pump();
-        expect(firstDevice.hitTestable(), findsOneWidget);
-        expect(find.textContaining('aaaaaaaa…aaaaaaaa'), findsOneWidget);
-        expect(node.attemptedPath, isNull);
         expect(
           find.text('Trip itinerary and accommodation confirmations.pdf'),
           findsOneWidget,
         );
-        await tester.ensureVisible(find.textContaining('cccccccc…cccccccc'));
+        final list = find.descendant(
+          of: selection,
+          matching: find.byType(Scrollable),
+        );
+        final firstDevice = find.byKey(const ValueKey('peer-${fakes.peerId}'));
+        await tester.scrollUntilVisible(firstDevice, 120, scrollable: list);
+        expect(firstDevice.hitTestable(), findsOneWidget);
+        expect(find.textContaining('aaaaaaaa…aaaaaaaa'), findsOneWidget);
+        expect(node.attemptedPath, isNull);
+        await tester.scrollUntilVisible(
+          find.textContaining('cccccccc…cccccccc'),
+          120,
+          scrollable: list,
+        );
         expect(
           find.textContaining('cccccccc…cccccccc').hitTestable(),
           findsOneWidget,
