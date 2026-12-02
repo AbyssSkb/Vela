@@ -397,7 +397,8 @@ void main() {
           await finishTransition(tester);
           expect(find.byType(AlertDialog), findsNothing);
           expect(find.text('Choose recipient'), findsOneWidget);
-          expect(find.text('Hello from Vela'), findsNothing);
+          expect(find.text('Hello from Vela').hitTestable(), findsOneWidget);
+          expect(find.byKey(const ValueKey('send-file')), findsNothing);
           expect(node.attemptedPath, isNull);
           await choosePhone(tester);
           await waitForSend(tester);
@@ -435,6 +436,11 @@ void main() {
         );
         expect(node.attemptedPath, isNull);
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await finishTransition(tester);
+        expect(tester.widget<TextField>(field).controller!.text, text);
+        await tester.tap(find.widgetWithText(FilledButton, 'Choose recipient'));
+        await finishTransition(tester);
+        await tester.tap(find.byType(BackButton));
         await finishTransition(tester);
         expect(tester.widget<TextField>(field).controller!.text, text);
         await tester.tap(find.widgetWithText(FilledButton, 'Choose recipient'));

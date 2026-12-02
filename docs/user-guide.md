@@ -41,7 +41,7 @@ On macOS, share files and text separately. Vela joins multiple shared text items
 | --- | --- |
 | One file or a batch | **Files**. A batch supports up to 100 files. |
 | A folder | **Folder**. Vela packages the folder for the receiver to restore. |
-| A message or link | **Text → Choose recipient**. On a keyboard, Ctrl+Enter or ⌘Return opens the picker; nothing is sent until you select a device. Back or Esc returns to your draft. |
+| A message or link | **Text → Choose recipient**. Check the preview above the device list, then select a device to send. Ctrl+Enter or ⌘Return opens the picker; Back or Esc returns to the full draft without sending. |
 | Your current clipboard | **Clipboard**. Supports text, an image, or one file. |
 | Photos or videos on Android | **Photos**. Select items in the system photo picker. |
 
