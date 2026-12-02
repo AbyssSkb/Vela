@@ -9,7 +9,7 @@ class AndroidEmulatorSmokeTests(unittest.TestCase):
         tree = ET.fromstring('''<hierarchy>
           <node text="Connect your devices"/>
           <node content-desc="Device code" clickable="true" enabled="true" bounds="[20,40][100,80]"/>
-          <node text="Device code" clickable="false" enabled="true" bounds="[30,48][90,72]"/>
+          <node text="Device code" clickable="false" enabled="true" bounds="[30,48][70,72]"/>
         </hierarchy>''')
         self.assertTrue(ready(tree))
         self.assertEqual(tap_position(tree, 'Device code'), (60, 60))
