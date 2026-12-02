@@ -68,6 +68,8 @@ If Vela closes after receiving verified data but before recording it, reopening 
 
 Background receiving is on by default. Open **Settings → Receiving** to check this device and find the relevant system settings.
 
+On macOS, choose **Vela → Settings…** or press **⌘,** to open the same settings as the gear. The shortcut also brings back a closed Vela window while the app is running.
+
 | Platform | Keep Vela available |
 | --- | --- |
 | Android | Open **Settings → Notifications** to manage notifications and **Settings → Background receiving** to check battery optimization. You can accept or decline requests from notifications. After a reboot, unlock once for the enabled service to restart. |

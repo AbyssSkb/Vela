@@ -377,6 +377,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   );
   String? activePairingPeer;
   DialogRoute<void>? _deviceCodeRoute;
+  MaterialPageRoute<void>? _settingsRoute;
   bool get outgoingPairingUiActive => activePairingPeer != null;
   bool get awaitingOfferDecision => incomingPrompt?.openedDialog ?? false;
   bool changingRelay = false;
@@ -531,6 +532,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         Platform.isMacOS ||
         DesktopPlatform.isWindowsOrLinux) {
       backgroundChannel.setMethodCallHandler((call) async {
+        if (call.method == 'openSettings') {
+          unawaited(_showSettings());
+          return null;
+        }
         if (call.method == 'backgroundPreferenceChanged' &&
             Platform.isAndroid) {
           final preferences = await SharedPreferences.getInstance();
@@ -3285,35 +3290,44 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _showSettings() async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => SettingsPage(
-          profile: widget.profile,
-          language: widget.language,
-          appearance: widget.appearance,
-          deviceName: deviceName,
-          systemDeviceName: systemDeviceName,
-          changeSetting: widget.changeSetting,
-          relaySettings: _showRelaySettings,
-          diagnostics: _showDiagnostics,
-          openGuide: _openTroubleshootingGuide,
-          backgroundChanged: _backgroundPresenceChanged,
-          updates: updates,
-          rename: (name) async {
-            if (!await prefs!.setString(
-              'device_name_${widget.profile}',
-              name,
-            )) {
-              throw StateError('save failed');
-            }
-            await node!.setDeviceInfo(name: name, deviceType: deviceType);
-            if (mounted) setState(() => deviceName = name);
-          },
-        ),
+    if (node == null || prefs == null) await startup;
+    if (!mounted || shuttingDown || node == null || prefs == null) return;
+    final navigator = Navigator.of(context);
+    final existing = _settingsRoute;
+    if (existing != null && existing.isActive) {
+      // Leave a modal decision or partially edited field in place.
+      navigator.popUntil((route) => route == existing || route is PopupRoute);
+      return;
+    }
+    final route = MaterialPageRoute<void>(
+      builder: (_) => SettingsPage(
+        profile: widget.profile,
+        language: widget.language,
+        appearance: widget.appearance,
+        deviceName: deviceName,
+        systemDeviceName: systemDeviceName,
+        changeSetting: widget.changeSetting,
+        relaySettings: _showRelaySettings,
+        diagnostics: _showDiagnostics,
+        openGuide: _openTroubleshootingGuide,
+        backgroundChanged: _backgroundPresenceChanged,
+        updates: updates,
+        rename: (name) async {
+          if (!await prefs!.setString('device_name_${widget.profile}', name)) {
+            throw StateError('save failed');
+          }
+          await node!.setDeviceInfo(name: name, deviceType: deviceType);
+          if (mounted) setState(() => deviceName = name);
+        },
       ),
     );
-    await _refreshBackgroundAvailability();
+    _settingsRoute = route;
+    try {
+      await navigator.push(route);
+    } finally {
+      if (identical(_settingsRoute, route)) _settingsRoute = null;
+    }
+    if (mounted) await _refreshBackgroundAvailability();
   }
 
   String _relayTokenKey(String url) => runtime.relayTokenKey(url);

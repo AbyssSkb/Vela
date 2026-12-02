@@ -66,6 +66,10 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
     }
     backgroundChannel?.invokeMethod("visible", arguments: nil)
   }
+  @IBAction private func openVelaSettings(_ sender: Any?) {
+    (NSApp.delegate as? AppDelegate)?.showWindow()
+    backgroundChannel?.invokeMethod("openSettings", arguments: nil)
+  }
   func prepareToTerminate(_ completion: @escaping () -> Void) {
     guard let channel = backgroundChannel else {
       completion()

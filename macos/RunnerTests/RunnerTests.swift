@@ -7,6 +7,22 @@ import XCTest
 
 class RunnerTests: XCTestCase {
 
+  @MainActor
+  func testSettingsShortcutReopensTheClosedMainWindow() throws {
+    let menu = try XCTUnwrap(NSApp.mainMenu)
+    let window = try XCTUnwrap(NSApp.windows.compactMap { $0 as? MainFlutterWindow }.first)
+    let wasVisible = window.isVisible
+    defer { if !wasVisible { window.hideWindow() } }
+    window.performClose(nil)
+    XCTAssertFalse(window.isVisible)
+    let shortcut = try XCTUnwrap(NSEvent.keyEvent(
+      with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+      windowNumber: 0, context: nil, characters: ",", charactersIgnoringModifiers: ",",
+      isARepeat: false, keyCode: 43))
+    XCTAssertTrue(menu.performKeyEquivalent(with: shortcut))
+    XCTAssertTrue(window.isVisible)
+  }
+
   func testIdleStatusMenuStartsWithActions() {
     let app = AppDelegate()
     app.setMenuLanguage("en")
