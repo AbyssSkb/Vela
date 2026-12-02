@@ -44,8 +44,11 @@ case "$PLATFORM" in
       -derivedDataPath "$PWD/build/macos" -destination "platform=macOS,arch=$xcode_arch" \
       "ARCHS=$xcode_arch" "EXCLUDED_ARCHS=$excluded_arch" ONLY_ACTIVE_ARCH=YES \
       COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual \
+      "VELA_RELEASE_VERSION=$VERSION" \
       "VELA_UPDATE_PUBLIC_KEY=${VELA_UPDATE_PUBLIC_KEY:-}")
     "${xcode[@]}" build
+    info=build/macos/Build/Products/Release/Vela.app/Contents/Info.plist
+    [[ "$(plutil -extract VelaReleaseVersion raw -o - "$info")" == "$VERSION" ]]
     if [[ "$package" == true ]]; then
       bash packaging/macos/package.sh
     fi

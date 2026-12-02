@@ -12,3 +12,6 @@ PRODUCT_BUNDLE_IDENTIFIER = com.example.vela
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 AbyssSkb and Vela contributors.
+
+// Distribution builds override the display version without changing Apple's numeric version.
+VELA_RELEASE_VERSION = $(FLUTTER_BUILD_NAME)
