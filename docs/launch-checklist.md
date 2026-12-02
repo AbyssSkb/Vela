@@ -23,6 +23,8 @@ Record results for each candidate. For each check, note the devices, operating s
 | Linux | Run the AppImage in the desktop environment you record. Check Secret Service, tray, notifications, and clipboard behavior on X11 and Wayland. |
 | iOS preview | Separately test iPhone and iPad foreground pairing, both transfer directions, permissions and network changes. The simulator preview is not a physical device or a signed install. |
 
+When physical Android devices are unavailable, the on-demand Android emulator workflow can exercise the packaged APK on API 35. Record the artifact run, APK digest, lifecycle counts, and identity preservation separately from real-device acceptance.
+
 ## Transfer matrix
 
 - [ ] Pair and transfer in both directions across supported device combinations. Cover a single file, a batch, an image, text, a link, clipboard content, and packaging and restoring a folder.

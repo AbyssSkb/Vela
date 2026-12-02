@@ -51,6 +51,7 @@
 | [iOS and iPadOS preview](../.github/workflows/ios-preview.yml) | 影响 iOS、共享 Dart/Rust 代码、依赖或构建配置的 PR 运行 iPad 模拟器启动与恢复测试；手动运行另外生成模拟器预览包。 |
 | [Release](../.github/workflows/release.yml) | 版本标签或手动运行可以准备草稿。确认后另行手动发布。 |
 | [Packaged desktop startup smoke](../.github/workflows/package-smoke.yml) | 提供打包运行 ID 并选择 Windows、Linux 或两者，在托管 runner 上验证对应安装包的安装和启动。 |
+| [Android packaged emulator smoke](../.github/workflows/android-emulator-smoke.yml) | 提供已经成功的 Android x64 打包运行 ID，无需重新构建，在模拟器中实际安装并验证 20 次前后台切换（其中 10 次 Activity 销毁）及三次强制停止重启；不计为真机验收。 |
 | [External relay tests](../.github/workflows/relay-tests.yml) | 选择 `public` 或 `private`，独立于 PR CI 验证中继行为。 |
 
 普通 Dart 和 Rust 改动通过 CI 测试验证，不生成安装包。PR 原生验证每个受影响的平台选择一种代表性架构；共享依赖、FFI 和构建配置可能需要验证四个平台。仅修改版本号不触发原生构建。新提交会取消同一 PR 的旧构建，手动构建和签名发布构建则彼此独立。预览包支持 Android ARM64 和 x86_64、macOS Apple 芯片和 Intel、Windows x64、Linux x64。产物保留七天，Android 预览使用调试签名。应用内更新需要发行配置，预览包关闭更新。
