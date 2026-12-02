@@ -51,10 +51,10 @@ Future<void> main(List<String> args) async {
         final incomingMenu = await menu(b);
         if (incomingMenu['hasImage'] != true ||
             incomingMenu['windowVisible'] != true ||
-            (incomingMenu['lightColor'] as String).isEmpty ||
-            incomingMenu['lightColor'] == idleMenu['lightColor']) {
+            (incomingMenu['statusMark'] as String).isEmpty ||
+            incomingMenu['statusMark'] == idleMenu['statusMark']) {
           throw StateError(
-            'Incoming request did not change the visible status light',
+            'Incoming request did not change the visible menu bar mark',
           );
         }
         if ((await status(b))['visible'] != false) {

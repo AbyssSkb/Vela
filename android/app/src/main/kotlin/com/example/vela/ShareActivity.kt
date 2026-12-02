@@ -15,11 +15,13 @@ import android.os.Bundle
 import android.provider.DocumentsContract
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.Window
 import android.view.WindowManager
 import android.widget.ArrayAdapter
+import android.widget.ImageView
 import android.widget.ListView
 import android.widget.TextView
 import androidx.core.app.NotificationManagerCompat
@@ -189,6 +191,7 @@ class ShareActivity : Activity() {
         val selected = devices.firstOrNull { it.shortcut == shortcut }
         when {
             selected != null -> directSend = { send(selected) }
+            isShare && intent.hasExtra(Intent.EXTRA_SHORTCUT_ID) -> finish()
             devices.isEmpty() || debugging -> openVela()
             else -> chooseShareDevice(devices, ::send)
         }
@@ -224,9 +227,18 @@ class ShareActivity : Activity() {
         dialog.setOnCancelListener { finish() }
         dialog.findViewById<View>(R.id.close_device_picker).setOnClickListener { dialog.cancel() }
         dialog.findViewById<ListView>(R.id.share_devices).apply {
-            adapter = ArrayAdapter(dialog.context, R.layout.share_device_row, devices.map { it.name })
-            setOnItemClickListener { _, _, index, _ ->
-                send(devices[index])
+            adapter = object : ArrayAdapter<ShareDevice>(dialog.context, R.layout.share_device_row, devices) {
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    val row = convertView ?: dialog.layoutInflater.inflate(R.layout.share_device_row, parent, false)
+                    val device = getItem(position)!!
+                    row.findViewById<TextView>(R.id.share_device_name).text = device.name
+                    row.findViewById<TextView>(R.id.share_device_type).setText(device.type.label)
+                    row.findViewById<ImageView>(R.id.share_device_icon).setImageResource(device.type.icon)
+                    return row
+                }
+            }
+            setOnItemClickListener { list, _, index, _ ->
+                send(list.getItemAtPosition(index) as ShareDevice)
                 dialog.dismiss()
             }
         }

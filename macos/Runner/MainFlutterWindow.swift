@@ -62,7 +62,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   func notifyVisible() {
     if let app = NSApplication.shared.delegate as? AppDelegate {
       app.clearTransferCompletion()
-      app.updateMenuLight()
+      app.updateStatusItem()
     }
     backgroundChannel?.invokeMethod("visible", arguments: nil)
   }
@@ -79,7 +79,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   }
   func hideWindow() {
     orderOut(nil)
-    (NSApplication.shared.delegate as? AppDelegate)?.updateMenuLight()
+    (NSApplication.shared.delegate as? AppDelegate)?.updateStatusItem()
     backgroundChannel?.invokeMethod("hidden", arguments: nil)
   }
   func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -88,7 +88,7 @@ class MainFlutterWindow: NSWindow, NSWindowDelegate {
   }
   func windowDidBecomeKey(_ notification: Notification) { notifyVisible() }
   func windowDidMiniaturize(_ notification: Notification) {
-    (NSApplication.shared.delegate as? AppDelegate)?.updateMenuLight()
+    (NSApplication.shared.delegate as? AppDelegate)?.updateStatusItem()
   }
 
   override func awakeFromNib() {

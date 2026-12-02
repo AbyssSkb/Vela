@@ -69,15 +69,22 @@ class BackgroundBridge(context: Context, private val isVisible: () -> Boolean) {
                             ),
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                     )
+                val privateTitle = context.getString(R.string.incoming_request_private)
+                val message = call.argument<String>("message")
                 val builder =
                     NotificationCompat.Builder(context, ReceivingService.OFFERS)
                         .setSmallIcon(R.drawable.ic_stat_vela)
                         .setColor(Color.rgb(91, 91, 198))
-                        .setContentTitle(call.argument<String>("title") ?: "Vela")
-                        .setContentText(call.argument<String>("message") ?: "Incoming transfer")
-                        .setStyle(
-                            NotificationCompat.BigTextStyle()
-                                .bigText(call.argument<String>("message") ?: "Incoming transfer")
+                        .setContentTitle(call.argument<String>("title") ?: privateTitle)
+                        .setContentText(message)
+                        .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+                        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                        .setPublicVersion(
+                            NotificationCompat.Builder(context, ReceivingService.OFFERS)
+                                .setSmallIcon(R.drawable.ic_stat_vela)
+                                .setContentTitle(privateTitle)
+                                .setShowWhen(false)
+                                .build()
                         )
                         .setContentIntent(pending)
                         .setShowWhen(false)

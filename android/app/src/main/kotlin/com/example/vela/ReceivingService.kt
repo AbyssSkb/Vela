@@ -132,8 +132,9 @@ class ReceivingService : Service() {
         val notification: Notification =
             NotificationCompat.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_vela)
-                .setContentTitle("Vela")
-                .setContentText(message)
+                .setContentTitle(message)
+                .setShowWhen(false)
+                .setOnlyAlertOnce(true)
                 .setContentIntent(pending)
                 .setOngoing(true)
                 .build()
