@@ -14,9 +14,11 @@
 
 beta.7 和 beta.8 的公开 APK 均通过 Android v2 验签，签名证书 SHA-256 都是 `e77c9a0b8c47ac70c4aee4b223c464e3b393cce438a9835542b2b489acb8210b`。beta.8 的 Apple 芯片 ZIP 中应用为临时签名，DMG 无公证票据。Windows 安装程序的 Authenticode 证书表为空，Linux AppImage 的 OpenPGP 签名区为空。上述 beta.8 产物均匹配已发布的 SHA-256 校验和。[beta.8 下载页](https://github.com/AbyssSkb/Vela/releases/tag/v0.1.0-beta.8)
 
+beta.12 之后，维护者授权有意重置签名信任。后续 Android APK 必须使用证书 SHA-256 为 `6c0254df6d45bfa11af7c71fe47304e727f1717c04cb3ea4f9ee89ec74119fcc` 的正式密钥。新的 Ed25519 更新公钥也建立新的信任基线；旧客户端必须手动获取新安装包。
+
 ## Android
 
-APK 验签检查包体完整性，并让 Android 在升级时识别原签名者。开发者验证把包名和签名证书绑定到经过审核的个人或组织。验证时沿用 `com.example.vela` 和已有正式签名，可用 `apksigner verify --verbose --print-certs Vela.apk` 核对证书。[Android 应用签名](https://developer.android.com/studio/publish/app-signing) · [apksigner](https://developer.android.com/tools/apksigner)
+APK 验签检查包体完整性，并让 Android 在升级时识别原签名者。开发者验证把包名和签名证书绑定到经过审核的个人或组织。验证时沿用 `com.example.vela` 和新的正式签名，可用 `apksigner verify --verbose --print-certs Vela.apk` 与上述正式证书核对。[Android 应用签名](https://developer.android.com/studio/publish/app-signing) · [apksigner](https://developer.android.com/tools/apksigner)
 
 - **国内 ColorOS。** 在 OPPO 开放平台完成实名认证，按页面要求认领应用，然后进入 **应用分发 → 应用管理 → 应用验证**。上传用正式发行密钥签名的验证空包，核对包名和签名后提交。OPPO 说明审核结果会同步到其侧载安装环节，并与 vivo、小米、荣耀互认。具体机型、ROM 和同步时间以实际安装验证为准。[OPPO 验证指南](https://open.oppomobile.com/documentation/page/info?id=13895) · [小米验证说明](https://dev.mi.com/xiaomihyperos/documentation/detail?pId=2366)
 - **Google 认证设备。** 2026 年 9 月的首批覆盖巴西、印度尼西亚、新加坡、泰国部分应用商店安装，设备需运行 Android 8 或更高版本。Google 计划自 2027 年 1 月起分阶段扩展到其他应用分发商，之后再覆盖各安装来源。仅在 GitHub 分发的公开应用可使用 Android Developer Console 完整分发账号，注册费为 25 美元。免费限量分发用于最多 50 台授权设备。开源仓库分发同样需要把签名关联到已验证开发者身份。以现有 APK 签名提交所有权证明，以便用户继续覆盖升级。[Google 时间表](https://developer.android.com/developer-verification) · [2027 年扩展安排](https://developer.android.com/blog/posts/android-developer-verification-2027) · [账号和费用](https://developer.android.com/developer-verification/guides/faq) · [限量分发](https://developer.android.com/developer-verification/guides/limited-distribution) · [开源仓库](https://developer.android.com/developer-verification/guides/open-source-app-registration)

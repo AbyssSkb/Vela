@@ -71,7 +71,7 @@ Set the secrets under **Repository Settings → Environments → release → Env
 
 Set `VELA_UPDATE_PUBLIC_KEY` to the raw 32-byte Ed25519 public key encoded in Base64. The release workflow checks that this value matches the private key. Protect the `release` environment and keep signing material outside PR jobs.
 
-For a repository previously using repository-wide secrets, enter the same original values in the protected environment. Check the pinned update public key and Android release signer against the existing public release. Remove repository-wide copies only after confirming the environment has the original credentials; never regenerate them for migration. `main` requires the three Actions aggregate checks and PRs; version tags are immutable. The `release` environment allows `main` and `v*` tags only and requires maintainer approval.
+If repository-wide secrets are used, migrate the same original values to the protected environment. Deliberately rotating either signing identity breaks upgrade compatibility; only do so with maintainer authorization and a new trust baseline. Run the **Release credentials** workflow on `main` after configuring secrets; it validates both signing keys without building or publishing anything. Remove repository-wide copies only after the protected credentials pass. `main` requires the three Actions aggregate checks and PRs; version tags are immutable. The `release` environment allows `main` and `v*` tags only and requires maintainer approval.
 
 For the first release, create the keys in a private directory outside the checkout.
 
@@ -87,7 +87,7 @@ From the checkout, derive the value for the public variable.
 python3 tool/release/feeds.py --key /path/to/private/vela-update.pem --print-public-key
 ```
 
-Existing installations rely on the same application IDs, Android signing key, and pinned update key. Reuse them for in-place upgrades. If coming from a debug-signed Android build, back up received files before uninstalling it and installing the public build.
+Existing installations rely on the same application IDs, Android signing key, and pinned update key. The signing trust was deliberately reset after beta.12; beta.12 and older cannot authenticate updates signed by the new key, and Android requires uninstalling before installing a new-key APK. Back up received files first. Publish the first new-key build as a beta to establish the new baseline before requiring stable in-place upgrade acceptance.
 
 ## Build and update configuration
 

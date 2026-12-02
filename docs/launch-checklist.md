@@ -37,7 +37,7 @@ For each official platform, repeat the critical cancellation, shutdown and retry
 
 ## Upgrade and publish
 
-- [ ] Pair and transfer in both directions with the previous public build (beta.12 for the first stabilization candidate). Upgrade it in place. Check local identity, pairings, settings, history and received files, including old records without batch IDs and existing path/URI references.
+- [ ] Pair and transfer in both directions with the previous public build sharing the current signing trust. Upgrade it in place and check local identity, pairings, settings, history and received files, including old records without batch IDs and existing path/URI references. For the first beta after an authorized key reset, record the clean install and migration limitations instead of claiming an in-place upgrade; it establishes the baseline for stable acceptance.
 - [ ] Check that pairing, transfers, and folder operations block installation. Verify rejection of a tampered package and confirm the installed version remains usable after a controlled installation failure.
 - [ ] Review the draft version, notes, assets, results, and fingerprint. Get the maintainer's approval to publish.
 - [ ] After publishing, open the release page and download links. Check that the rolling feeds point to the new version.

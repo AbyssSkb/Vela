@@ -7,7 +7,7 @@ import re
 import sys
 
 
-RELEASE_CERT_SHA256 = "e77c9a0b8c47ac70c4aee4b223c464e3b393cce438a9835542b2b489acb8210b"
+RELEASE_CERT_SHA256 = "6c0254df6d45bfa11af7c71fe47304e727f1717c04cb3ea4f9ee89ec74119fcc"
 
 
 def verify_release_signer(report: str) -> None:
@@ -18,7 +18,7 @@ def verify_release_signer(report: str) -> None:
         if label.removesuffix(":") != "Source Stamp Signer"
     }
     if digests != {RELEASE_CERT_SHA256}:
-        raise ValueError("APK signer must match the published Android signing certificate")
+        raise ValueError("APK signer must match the configured Android release signing certificate")
 
 
 def configure(environment: dict, android: Path) -> None:
