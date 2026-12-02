@@ -424,6 +424,8 @@
   "appUpdateCheck": "检查",
   "appUpdateFailed": "更新失败。",
   "relaySettings": "中继服务器",
+  "publicRelayMode": "公共中继模式",
+  "customRelayMode": "自定义中继模式",
   "relayEnabled": "使用自定义中继",
   "relayEnabledDetail": "未添加中继，仍使用公共中继。",
   "relayToggleFailed": "无法更改中继设置",

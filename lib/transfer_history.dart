@@ -284,8 +284,8 @@ class _TransferHistoryPageState extends State<TransferHistoryPage> {
   void _showDetails(TransferRecord item) {
     final t = AppLocalizations.of(context)!;
     final locale = Localizations.localeOf(context).toString();
+    final theme = Theme.of(context);
     final details = <(String, String)>[
-      (t.recordName, item.name),
       if (item.size != null) (t.fileSizeLabel, _size(item.size!)),
       (t.recordDevice, item.peer),
       (
@@ -296,38 +296,64 @@ class _TransferHistoryPageState extends State<TransferHistoryPage> {
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(t.recordDetails),
+        scrollable: true,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(_icon(item), size: 20, color: theme.colorScheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    t.recordDetails,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Semantics(
+              header: true,
+              label: t.recordName,
+              child: SelectableText(
+                item.name,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
         content: SizedBox(
           width: 380,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final (label, value) in details)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 14),
-                    child: Column(
+          child: PageGroup(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 12,
+                children: [
+                  for (final (label, value) in details)
+                    Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           label,
-                          style: Theme.of(context).textTheme.labelMedium
-                              ?.copyWith(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
-                              ),
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
-                        const SizedBox(height: 4),
                         SelectableText(
                           value,
-                          style: Theme.of(context).textTheme.bodyLarge,
+                          style: theme.textTheme.bodyMedium,
                         ),
                       ],
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

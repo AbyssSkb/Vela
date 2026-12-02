@@ -48,6 +48,7 @@ void main() {
         ),
       );
       await tester.pump();
+      expect(find.text('Vela isn’t ready yet.'), findsOneWidget);
       await tester.tap(find.text('Try starting Vela again'));
       await tester.pumpAndSettle();
       expect(find.text('0 / 1'), findsOneWidget);
@@ -62,6 +63,7 @@ void main() {
       expect(find.text('Refresh device status'), findsNothing);
       expect(find.text('Try starting Vela again'), findsNothing);
       expect(find.text('1 / 1'), findsNWidgets(2));
+      expect(find.text('Paired devices are reachable'), findsOneWidget);
     },
   );
 
@@ -163,6 +165,10 @@ void main() {
         ),
       );
       await tester.pump();
+      expect(
+        tester.getBottomLeft(find.text('Service ready · No paired devices')).dy,
+        lessThan(tester.getTopLeft(find.text('Debug logging')).dy),
+      );
       expect(find.text('event-119'), findsOneWidget);
       expect(find.text('event-0'), findsNothing);
       expect(
@@ -249,12 +255,15 @@ void main() {
     failRefresh = true;
     await tester.pump(const Duration(seconds: 2));
     await tester.pump();
+    expect(find.text('Diagnostics unavailable'), findsOneWidget);
+    expect(find.text('Some devices are unreachable'), findsNothing);
     expect(find.textContaining('Refresh failed'), findsOneWidget);
     expect(find.text('1 / 2'), findsOneWidget);
     failRefresh = false;
     await tester.pump(const Duration(seconds: 2));
     await tester.pump();
     expect(find.textContaining('Refresh failed'), findsNothing);
+    expect(find.text('Some devices are unreachable'), findsOneWidget);
     expect(find.textContaining('Updated at '), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('diagnostics-actions')));
     await tester.pumpAndSettle();

@@ -1700,6 +1700,18 @@ abstract class AppLocalizations {
   /// **'Relay servers'**
   String get relaySettings;
 
+  /// No description provided for @publicRelayMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Public relay mode'**
+  String get publicRelayMode;
+
+  /// No description provided for @customRelayMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom relay mode'**
+  String get customRelayMode;
+
   /// No description provided for @relayEnabled.
   ///
   /// In en, this message translates to:

@@ -199,6 +199,25 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.tap(find.text(record.name));
     expect(opened, same(record));
+    await tester.tap(find.byTooltip('More options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Details'));
+    await tester.pumpAndSettle();
+    final dialog = find.byType(Dialog);
+    final name = find.descendant(of: dialog, matching: find.text(record.name));
+    expect(name, findsOneWidget);
+    expect(
+      find.descendant(of: dialog, matching: find.text('/file.pdf')),
+      findsNothing,
+    );
+    final size = find.descendant(of: dialog, matching: find.text('1.0 KB'));
+    await tester.ensureVisible(size);
+    expect(size.hitTestable(), findsOneWidget);
+    final close = find.widgetWithText(TextButton, 'Close');
+    expect(close.hitTestable(), findsOneWidget);
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    expect(dialog, findsNothing);
   });
   testWidgets('text and files share compact metadata and details', (
     tester,

@@ -292,9 +292,9 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
             reachableCount: current.reachableCount,
             relayCount: current.relayCount,
             readyRelayCount: current.readyRelayCount,
+            unreachableDeviceNames: current.unreachableDeviceNames,
             events: const [],
           );
-          failed = false;
         });
       }
       if (loading) {
@@ -401,11 +401,25 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
         current != null &&
         current.nodeReady &&
         current.peerCount > 0 &&
-        (current.reachableCount == 0 || unreachable.isNotEmpty);
+        (current.reachableCount < current.peerCount || unreachable.isNotEmpty);
     final recovery = notStarted ? widget.retryStartup : widget.refreshDevices;
     final updated = refreshedAt?.format(context);
-    final titleStyle = Theme.of(context).textTheme.headlineSmall
-        ?.copyWith(fontWeight: FontWeight.w700);
+    final String conclusion;
+    if (failed) {
+      conclusion = text('无法获取诊断信息', 'Diagnostics unavailable');
+    } else if (current == null) {
+      conclusion = text('正在检查连接', 'Checking connections');
+    } else if (notStarted) {
+      conclusion = t.diagnosticsStartupHelp;
+    } else if (current.peerCount == 0) {
+      conclusion = text('服务已就绪，尚未配对设备', 'Service ready · No paired devices');
+    } else if (peersUnavailable) {
+      conclusion = unreachable.isEmpty
+          ? text('有设备暂时无法连接', 'Some devices are unreachable')
+          : t.diagnosticsUnreachableDevices(unreachable.join(', '));
+    } else {
+      conclusion = text('已配对设备均可连接', 'Paired devices are reachable');
+    }
     Widget status(String label, String value) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
       child: Row(
@@ -423,56 +437,47 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
     );
     return Scaffold(
       body: PageLayout(
-        header: Padding(
-          padding: EdgeInsets.fromLTRB(20, Platform.isMacOS ? 38 : 8, 20, 16),
-          child: Row(
-            children: [
-              IconButton(
-                onPressed: () => Navigator.maybePop(context),
-                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                icon: const Icon(Icons.arrow_back_rounded),
-              ),
-              const SizedBox(width: 8),
-              Expanded(child: Text(t.diagnostics, style: titleStyle)),
-              if (current != null)
-                PopupMenuButton<void>(
-                  key: const ValueKey('diagnostics-actions'),
-                  tooltip: t.moreOptions,
-                  icon: const Icon(Icons.more_vert_rounded),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+        header: PageHeader(
+          t.diagnostics,
+          actions: [
+            if (current != null)
+              PopupMenuButton<void>(
+                key: const ValueKey('diagnostics-actions'),
+                tooltip: t.moreOptions,
+                icon: const Icon(Icons.more_vert_rounded),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                itemBuilder: (_) => [
+                  PopupMenuItem<void>(
+                    key: const ValueKey('diagnostics-copy'),
+                    onTap: _copy,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.copy_rounded, size: 20),
+                        const SizedBox(width: 12),
+                        Flexible(child: Text(text('复制报告', 'Copy report'))),
+                      ],
+                    ),
                   ),
-                  itemBuilder: (_) => [
+                  if (current.events.isNotEmpty || widget.loadJournal != null)
                     PopupMenuItem<void>(
-                      key: const ValueKey('diagnostics-copy'),
-                      onTap: _copy,
+                      key: const ValueKey('diagnostics-clear'),
+                      enabled: !clearing,
+                      onTap: _clear,
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.copy_rounded, size: 20),
+                          const Icon(Icons.playlist_remove_rounded, size: 20),
                           const SizedBox(width: 12),
-                          Flexible(child: Text(text('复制报告', 'Copy report'))),
+                          Flexible(child: Text(t.diagnosticsClearEvents)),
                         ],
                       ),
                     ),
-                    if (current.events.isNotEmpty || widget.loadJournal != null)
-                      PopupMenuItem<void>(
-                        key: const ValueKey('diagnostics-clear'),
-                        enabled: !clearing,
-                        onTap: _clear,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.playlist_remove_rounded, size: 20),
-                            const SizedBox(width: 12),
-                            Flexible(child: Text(t.diagnosticsClearEvents)),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-            ],
-          ),
+                ],
+              ),
+          ],
         ),
         body: CustomScrollView(
           slivers: [
@@ -482,54 +487,72 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (notStarted || peersUnavailable)
+                    Semantics(
+                      liveRegion: failed,
+                      child: PageStatus(
+                        icon: failed || notStarted || peersUnavailable
+                            ? Icons.info_outline_rounded
+                            : Icons.devices_rounded,
+                        title: conclusion,
+                        detail: updated == null
+                            ? null
+                            : failed
+                            ? t.diagnosticsStale(updated)
+                            : t.diagnosticsUpdated(updated),
+                        attention: failed || notStarted || peersUnavailable,
+                      ),
+                    ),
+                    if (!failed && peersUnavailable)
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (unreachable.isNotEmpty)
-                              Text(
-                                t.diagnosticsUnreachableDevices(
-                                  unreachable.join(', '),
-                                ),
-                                style: Theme.of(context).textTheme.titleSmall,
+                        padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
+                        child: Text(t.diagnosticsDeviceHelp),
+                      ),
+                    if (failed || notStarted || peersUnavailable)
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          if (failed)
+                            TextButton(onPressed: _load, child: Text(t.retry))
+                          else if (recovery != null)
+                            TextButton(
+                              onPressed: recovering
+                                  ? null
+                                  : () => _recover(recovery),
+                              child: Text(
+                                recovering
+                                    ? t.checking
+                                    : notStarted
+                                    ? t.diagnosticsRetryStartup
+                                    : t.refreshDevices,
                               ),
-                            Text(
-                              notStarted
-                                  ? t.diagnosticsStartupHelp
-                                  : t.diagnosticsDeviceHelp,
                             ),
-                            Wrap(
-                              spacing: 8,
-                              children: [
-                                if (recovery != null)
-                                  TextButton(
-                                    onPressed: recovering
-                                        ? null
-                                        : () => _recover(recovery),
-                                    child: Text(
-                                      recovering
-                                          ? t.checking
-                                          : notStarted
-                                          ? t.diagnosticsRetryStartup
-                                          : t.refreshDevices,
-                                    ),
-                                  ),
-                                if (widget.openGuide != null)
-                                  TextButton(
-                                    onPressed: widget.openGuide,
-                                    child: Text(t.userGuide),
-                                  ),
-                              ],
+                          if (widget.openGuide != null)
+                            TextButton(
+                              onPressed: widget.openGuide,
+                              child: Text(t.userGuide),
+                            ),
+                        ],
+                      ),
+                    const SizedBox(height: 16),
+                    if (current != null) ...[
+                      PageGroup(
+                        child: Column(
+                          children: [
+                            status(
+                              text('在线设备', 'Reachable devices'),
+                              '${current.reachableCount} / ${current.peerCount}',
+                            ),
+                            divider(),
+                            status(
+                              text('就绪中继', 'Ready relays'),
+                              '${current.readyRelayCount ?? '—'} / ${current.relayCount}',
                             ),
                           ],
                         ),
                       ),
-                    Material(
-                      color: colors.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(18),
-                      clipBehavior: Clip.antiAlias,
+                      const SizedBox(height: 16),
+                    ],
+                    PageGroup(
                       child: SwitchListTile(
                         key: const ValueKey('diagnostics-enabled'),
                         contentPadding: const EdgeInsets.symmetric(
@@ -544,70 +567,7 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
                         onChanged: changingEnabled ? null : _setEnabled,
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    if (current == null)
-                      Padding(
-                        padding: const EdgeInsets.all(18),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              failed
-                                  ? text('无法获取诊断信息', 'Diagnostics unavailable')
-                                  : text('正在加载', 'Loading'),
-                            ),
-                            if (failed)
-                              TextButton(
-                                onPressed: _load,
-                                child: Text(t.retry),
-                              ),
-                          ],
-                        ),
-                      )
-                    else ...[
-                      if (updated != null)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
-                          child: Semantics(
-                            liveRegion: failed,
-                            child: Text(
-                              failed
-                                  ? t.diagnosticsStale(updated)
-                                  : t.diagnosticsUpdated(updated),
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(
-                                    color: failed
-                                        ? colors.error
-                                        : colors.onSurfaceVariant,
-                                  ),
-                            ),
-                          ),
-                        ),
-                      Material(
-                        color: colors.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(18),
-                        clipBehavior: Clip.antiAlias,
-                        child: Column(
-                          children: [
-                            status(
-                              text('连接服务', 'Connection service'),
-                              current.nodeReady
-                                  ? text('就绪', 'Ready')
-                                  : text('未就绪', 'Not ready'),
-                            ),
-                            divider(),
-                            status(
-                              text('在线设备', 'Reachable devices'),
-                              '${current.reachableCount} / ${current.peerCount}',
-                            ),
-                            divider(),
-                            status(
-                              text('就绪中继', 'Ready relays'),
-                              '${current.readyRelayCount ?? '—'} / ${current.relayCount}',
-                            ),
-                          ],
-                        ),
-                      ),
+                    if (current != null) ...[
                       Padding(
                         padding: const EdgeInsets.fromLTRB(4, 24, 4, 12),
                         child: Text(
