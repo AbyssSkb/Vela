@@ -2671,16 +2671,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   Future<void> _composeAndSendText() async {
     if (_sendUnavailable || activeSendOperations != 0) return;
-    final text = await _duringSendSelection(
-      () => showDialog<String>(
-        context: context,
-        builder: (_) => const _TextComposeDialog(),
-      ),
-    );
-    if (text == null || !mounted) return;
-    final id = await _duringSendSelection(() => _chooseHomePeer(null));
-    if (id != null && mounted) {
-      await _sendShare(id, PendingShare(text: text, typed: true));
+    final selection = await _duringSendSelection(() async {
+      var draft = '';
+      while (mounted && !_sendUnavailable && peers.isNotEmpty) {
+        final text = await showDialog<String>(
+          context: context,
+          builder: (_) => _TextComposeDialog(draft),
+        );
+        if (text == null || !mounted) return null;
+        draft = text;
+        final peer = await _chooseHomePeer(
+          t.tapRecipientToSend,
+          backToText: true,
+        );
+        if (peer != null) return (peer: peer, text: text);
+      }
+      return null;
+    });
+    if (selection != null && mounted) {
+      await _sendShare(
+        selection.peer,
+        PendingShare(text: selection.text, typed: true),
+      );
     }
   }
 
@@ -5219,13 +5231,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     Text(t.textContent, style: theme.titleSmall),
                   if (send.resolvedName case final future?)
                     FutureBuilder<String>(
-                      future: send.resolvedName,
-                      builder: (context, snapshot) => Text(
-                        snapshot.data ?? name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
+                      future: future,
+                      builder: (_, snapshot) =>
+                          detail(snapshot.data ?? send.name),
+                    )
+                  else
+                    detail(send.name),
                 ],
               ),
             ),
@@ -5235,7 +5246,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 ? MaterialLocalizations.of(context).backButtonTooltip
                 : t.cancel,
             onPressed: _finishHomeSelection,
-            icon: const Icon(Icons.close_rounded),
+            icon: Icon(
+              send.backToText ? Icons.arrow_back_rounded : Icons.close_rounded,
+            ),
           ),
         ],
       ),
@@ -5586,17 +5599,22 @@ class _TextComposeDialogState extends State<_TextComposeDialog> {
       title: Text(t.sendText),
       content: SizedBox(
         width: 480,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextField(
-              controller: controller,
-              autofocus: true,
-              minLines: 4,
-              maxLines: 12,
-              decoration: InputDecoration(hintText: t.enterText),
-              onChanged: (_) => setState(() => error = null),
+        child: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.enter, meta: true):
+                _submit,
+            const SingleActivator(LogicalKeyboardKey.enter, control: true):
+                _submit,
+          },
+          child: TextField(
+            controller: controller,
+            autofocus: true,
+            minLines: 4,
+            maxLines: 12,
+            decoration: InputDecoration(
+              hintText: t.enterText,
+              errorText: error,
+              errorMaxLines: 3,
             ),
             onChanged: (value) {
               if (error == null && hasText == value.isNotEmpty) return;
