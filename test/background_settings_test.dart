@@ -6,6 +6,7 @@ import 'package:vela/received_storage.dart';
 import 'package:vela/settings_page.dart';
 import 'package:vela/settings_row_title.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -408,6 +409,10 @@ void main() {
     testWidgets(
       'Android battery controls keep the two settings distinct ($restricted, $exempt, $manufacturer)',
       (tester) async {
+        if (manufacturer == 'Google' && !restricted && !exempt) {
+          await tester.binding.setSurfaceSize(const Size(320, 640));
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+        }
         SharedPreferences.setMockInitialValues({
           'background_receive_test': true,
         });
@@ -455,12 +460,13 @@ void main() {
           tester.widget<PageStatus>(find.byType(PageStatus)).attention,
           restricted,
         );
+        final batteryValue = find.descendant(
+          of: battery,
+          matching: find.text(exempt ? 'Exempt' : 'Not exempt'),
+        );
         expect(
-          find.descendant(
-            of: battery,
-            matching: find.text(exempt ? 'Exempt' : 'Not exempt'),
-          ),
-          findsOneWidget,
+          tester.renderObject<RenderParagraph>(batteryValue).didExceedMaxLines,
+          isFalse,
         );
         await tester.ensureVisible(battery);
         await tester.tap(battery);

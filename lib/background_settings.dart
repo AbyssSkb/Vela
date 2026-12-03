@@ -8,7 +8,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'l10n/generated/app_localizations.dart';
 import 'notice.dart';
 import 'page_layout.dart';
-import 'settings_row_title.dart';
 
 enum IncomingAlertIssue {
   permission,
@@ -376,6 +375,21 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
       ),
     );
     final exempt = status['batteryExempt'] as bool?;
+    final screenOffHint = BackgroundReceiving._lowPowerStandbyRestricts(status)
+        ? t.backgroundLowPowerStandbyRestricted
+        : exempt == false
+        ? t.backgroundBatteryLimitsLockedReceiving
+        : null;
+    final theme = Theme.of(context);
+    Widget batteryHint(String text) => Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 14),
+      child: Text(
+        text,
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
     return Scaffold(
       body: PageLayout(
         header: PageHeader(t.backgroundReceiving),
@@ -422,37 +436,29 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
             const SizedBox(height: 12),
             PageGroup(
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   ListTile(
                     leading: const Icon(Icons.bedtime_outlined),
-                    title: SettingsRowTitle(
-                      t.backgroundBattery,
-                      value: Text(switch (exempt) {
-                        true => t.backgroundBatteryExempt,
-                        false => t.backgroundBatteryOptimized,
-                        null => t.backgroundUnknown,
-                      }),
-                    ),
-                    subtitle:
-                        BackgroundReceiving._lowPowerStandbyRestricts(status)
-                        ? Text(t.backgroundLowPowerStandbyRestricted)
-                        : exempt == false
-                        ? Text(t.backgroundBatteryLimitsLockedReceiving)
-                        : null,
+                    title: Text(t.backgroundBattery),
+                    subtitle: Text(switch (exempt) {
+                      true => t.backgroundBatteryExempt,
+                      false => t.backgroundBatteryOptimized,
+                      null => t.backgroundUnknown,
+                    }),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => _openSettings('battery_exemption'),
                   ),
+                  if (screenOffHint != null) batteryHint(screenOffHint),
                   if (restricted) ...[
                     const Divider(height: 1, indent: 16, endIndent: 16),
                     ListTile(
-                      title: SettingsRowTitle(
-                        t.backgroundRestricted,
-                        value: Text(t.backgroundBatteryRestricted),
-                      ),
-                      subtitle: Text(t.backgroundBatteryHint),
+                      title: Text(t.backgroundRestricted),
+                      subtitle: Text(t.backgroundBatteryRestricted),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () => _openSettings('battery'),
                     ),
+                    batteryHint(t.backgroundBatteryHint),
                   ],
                 ],
               ),
