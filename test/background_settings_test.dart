@@ -227,7 +227,6 @@ void main() {
       );
       expect(android.needsAttention(true, networkBlocked), isTrue);
       expect(android.needsAttention(false, networkBlocked), isFalse);
-      expect(android.recoverySettings(networkBlocked), isNull);
       expect(
         android.statusText(t, true, {...networkBlocked, 'nodeReady': false}),
         t.backgroundServiceStopped,
@@ -235,15 +234,16 @@ void main() {
       const lowPowerStandby = {
         'running': true,
         'nodeReady': true,
+        'batteryExempt': false,
         'requestNotifications': true,
         'lowPowerStandbyEnabled': true,
         'lowPowerStandbyExempt': false,
       };
       expect(
         android.statusText(t, true, lowPowerStandby),
-        'Low Power Standby restricts network access while locked',
+        t.backgroundServiceReady,
       );
-      expect(android.recoverySettings(lowPowerStandby), isNull);
+      expect(android.needsAttention(true, lowPowerStandby), isFalse);
       expect(
         BackgroundReceiving.desktopTray.statusText(t, true, {
           'running': true,
@@ -402,6 +402,8 @@ void main() {
     (false, true, 'OnePlus'),
     (true, true, 'OPPO'),
     (false, false, 'realme'),
+    (false, false, 'Xiaomi'),
+    (false, true, 'Samsung'),
   ]) {
     testWidgets(
       'Android battery controls keep the two settings distinct ($restricted, $exempt, $manufacturer)',
@@ -438,23 +440,21 @@ void main() {
           ListTile,
           'System background restrictions',
         );
-        final oplusBattery = find.widgetWithText(
+        final vendor = find.widgetWithText(
           ListTile,
-          'Battery usage and auto-start',
+          manufacturer == 'Samsung'
+              ? 'Background usage limits'
+              : 'Open app settings',
         );
         expect(find.text('Incoming requests'), findsNothing);
         final service = find.text(
-          restricted ? 'Service not ready' : 'Service running',
+          restricted ? 'Android restricts background use' : 'Service running',
         );
         expect(service.hitTestable(), findsOneWidget);
-        if (!restricted && !exempt) {
-          expect(
-            find.text(
-              'Battery optimization can interrupt receiving while locked',
-            ),
-            findsOneWidget,
-          );
-        }
+        expect(
+          tester.widget<PageStatus>(find.byType(PageStatus)).attention,
+          restricted,
+        );
         expect(
           find.descendant(
             of: battery,
@@ -467,13 +467,17 @@ void main() {
         await tester.pump();
         expect(opened, 'battery_exemption');
         if (manufacturer != 'Google') {
-          expect(restriction, findsNothing);
-          expect(find.text('Auto-start settings'), findsNothing);
-          await tester.ensureVisible(oplusBattery);
-          await tester.tap(oplusBattery);
+          await tester.ensureVisible(vendor);
+          await tester.tap(vendor);
           await tester.pump();
-          expect(opened, 'battery');
-        } else if (restricted) {
+          expect(
+            opened,
+            manufacturer == 'Samsung' ? 'galaxy_sleep' : 'battery',
+          );
+        } else {
+          expect(vendor, findsNothing);
+        }
+        if (restricted) {
           await tester.ensureVisible(restriction);
           await tester.tap(restriction);
           await tester.pump();
@@ -580,8 +584,8 @@ void main() {
       ),
     );
     await showPage(tester, () async {});
-    final settings = find.text('Battery usage and auto-start');
-    expect(settings.hitTestable(), findsOneWidget);
+    final settings = find.text('Open app settings');
+    await tester.ensureVisible(settings);
     expect(find.text('Boot signal received'), findsNothing);
     expect(find.text('Unverified'), findsNothing);
     await tester.tap(settings);

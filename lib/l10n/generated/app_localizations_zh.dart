@@ -738,13 +738,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backgroundOpenBatterySettings => '打开应用设置';
 
   @override
-  String get backgroundBatteryLimitsLockedReceiving => '电池优化可能中断锁屏接收';
+  String get backgroundBatteryLimitsLockedReceiving =>
+      '如果只是锁屏后收不到来件，再试电池优化豁免。豁免可能增加耗电。';
 
   @override
   String get backgroundSettingsOpenFailed => '无法打开系统设置。';
 
   @override
-  String get backgroundCheckBattery => '请检查电池设置';
+  String get backgroundCheckBattery => '系统已限制后台运行';
 
   @override
   String get backgroundServiceReady => '接收服务运行中';
@@ -780,10 +781,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backgroundRestricted => '系统后台限制';
 
   @override
-  String get backgroundBatteryManagement => '耗电管理与自启动';
+  String get backgroundColorOsHint =>
+      '锁屏收不到时，检查「耗电管理」里的后台活动。重启后收不到，再检查「允许应用自启动」。';
 
   @override
-  String get backgroundBatteryHint => '若后台经常离线，可在系统设置中允许不受限制的电池使用。';
+  String get backgroundHyperOsHint =>
+      '锁屏时检查应用省电策略。重启后收不到，再检查「设置 → 应用 → 权限 → 后台自启动」。';
+
+  @override
+  String get backgroundGalaxySettings => '后台使用限制';
+
+  @override
+  String get backgroundGalaxyHint => '在「电池 → 后台使用限制」查看休眠应用和从不自动休眠的应用。';
+
+  @override
+  String get backgroundBatteryHint => '打开应用设置，检查是否限制了 Vela 的后台用电。';
 
   @override
   String get backgroundVendorGuide => '后台接收指南';
@@ -960,7 +972,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backgroundLowPowerStandbyRestricted => '低功耗待机会限制锁屏时的网络连接';
 
   @override
-  String get backgroundAutoStart => '自启动设置';
+  String get backgroundAfterRestart => '重启后接收';
+
+  @override
+  String get backgroundRestartHint => '重启后先解锁一次。如果曾强制停止 Vela，请重新打开应用。';
 
   @override
   String get backgroundLogin => '登录时启动';

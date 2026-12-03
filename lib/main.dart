@@ -1835,6 +1835,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     DiagnosticOperation? receiveDiagnostic;
     IncomingOfferPrompt? prompt;
     var receivedFromPeer = false;
+    var androidReceiving = false;
     void releaseJob({bool completed = false}) {
       final ownedJob = job;
       if (ownedJob == null) return;
@@ -1977,6 +1978,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         activity = t.receiving(contentName);
         receivedPath = null;
       });
+      if (Platform.isAndroid) {
+        await backgroundChannel.invokeMethod<void>('receiveActive', true);
+        androidReceiving = true;
+      }
       final received = await receiveAcceptedContent(
         offer: offer,
         job: receivingJob,
@@ -2077,6 +2082,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       await Future<void>.delayed(const Duration(seconds: 1));
     } finally {
       releaseJob();
+      if (androidReceiving) {
+        await backgroundChannel.invokeMethod<void>('receiveActive', false);
+      }
       await prompt?.clearNotification();
     }
   }

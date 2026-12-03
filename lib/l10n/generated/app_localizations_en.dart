@@ -798,13 +798,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get backgroundBatteryLimitsLockedReceiving =>
-      'Battery optimization can interrupt receiving while locked';
+      'Try an exemption only if requests stop arriving while the screen is locked. It can use more battery.';
 
   @override
   String get backgroundSettingsOpenFailed => 'Could not open system settings.';
 
   @override
-  String get backgroundCheckBattery => 'Check battery settings';
+  String get backgroundCheckBattery => 'Android restricts background use';
 
   @override
   String get backgroundServiceReady => 'Service running';
@@ -841,11 +841,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backgroundRestricted => 'System background restrictions';
 
   @override
-  String get backgroundBatteryManagement => 'Battery usage and auto-start';
+  String get backgroundColorOsHint =>
+      'Check background activity under Battery usage. Check Auto launch if receiving stops after a restart.';
+
+  @override
+  String get backgroundHyperOsHint =>
+      'For screen lock, check Battery saver. After a restart, check Settings → Apps → Permissions → Background autostart.';
+
+  @override
+  String get backgroundGalaxySettings => 'Background usage limits';
+
+  @override
+  String get backgroundGalaxyHint =>
+      'Check Sleeping apps and Never sleeping apps under Battery → Background usage limits.';
 
   @override
   String get backgroundBatteryHint =>
-      'If the device frequently goes offline, allow unrestricted battery use in system settings.';
+      'Open app settings to review the background battery restriction.';
 
   @override
   String get backgroundVendorGuide => 'Background receiving guide';
@@ -1027,7 +1039,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Low Power Standby restricts network access while locked';
 
   @override
-  String get backgroundAutoStart => 'Auto-start settings';
+  String get backgroundAfterRestart => 'Receiving after a restart';
+
+  @override
+  String get backgroundRestartHint =>
+      'Unlock the phone once after restarting. If you force-stopped Vela, open it again.';
 
   @override
   String get backgroundLogin => 'Open at login';

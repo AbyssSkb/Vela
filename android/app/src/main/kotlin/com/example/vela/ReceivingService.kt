@@ -3,8 +3,10 @@ package com.example.vela
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -14,6 +16,11 @@ import androidx.core.content.ContextCompat
 
 class ReceivingService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
+    private lateinit var power: PowerManager
+    private var hasPeers = false
+    private val screenState = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = refreshWakeLock()
+    }
     private val handler = Handler(Looper.getMainLooper())
     private var engineRetryDelay = 1000L
     private val retryEngine = Runnable { startEngine() }
@@ -29,6 +36,21 @@ class ReceivingService : Service() {
         @Volatile var running = false
             private set
         private var active: ReceivingService? = null
+        private var receiving = false
+
+        internal fun receiveActive(value: Boolean) {
+            receiving = value
+            active?.refreshWakeLock()
+        }
+
+        internal fun peersPublished(hasPeers: Boolean) {
+            active?.let {
+                if (it.hasPeers != hasPeers) {
+                    it.hasPeers = hasPeers
+                    it.refreshWakeLock()
+                }
+            }
+        }
 
         fun isEnabled(context: Context): Boolean =
             preferences(context).getBoolean(ENABLED_KEY, true)
@@ -83,6 +105,12 @@ class ReceivingService : Service() {
     override fun onCreate() {
         super.onCreate()
         NotificationChannels.ensure(this)
+        power = getSystemService(PowerManager::class.java)
+        hasPeers = hasPublishedShareTargets(this)
+        ContextCompat.registerReceiver(this, screenState, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
         active = this
     }
 
@@ -141,6 +169,18 @@ class ReceivingService : Service() {
         startForeground(SERVICE_ID, notification)
     }
 
+    private fun refreshWakeLock() {
+        // Interactive Android already keeps the CPU awake. When locked, paired
+        // Vela nodes still need a live socket: there is no out-of-band push.
+        if (!running || !(receiving || (hasPeers && !power.isInteractive))) {
+            wakeLock?.let { if (it.isHeld) it.release() }
+            return
+        }
+        val lock = wakeLock ?: power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:receiving")
+            .also { wakeLock = it }
+        if (!lock.isHeld) lock.acquire()
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!isEnabled(this)) {
             stopSelf(startId)
@@ -150,15 +190,7 @@ class ReceivingService : Service() {
         intent?.getStringExtra("message")?.let { readyMessage = it }
         running = true
         if (application.nodeReady) markReady(null) else markStarting()
-        if (wakeLock == null) {
-            wakeLock =
-                getSystemService(PowerManager::class.java)
-                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:receiving")
-                    .apply {
-                        setReferenceCounted(false)
-                        acquire()
-                    }
-        }
+        refreshWakeLock()
         handler.removeCallbacks(retryEngine)
         startEngine()
         return START_STICKY
@@ -166,10 +198,10 @@ class ReceivingService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(retryEngine)
-        wakeLock?.let { if (it.isHeld) it.release() }
-        wakeLock = null
+        unregisterReceiver(screenState)
         if (active === this) active = null
         running = false
+        refreshWakeLock()
         stopForeground(STOP_FOREGROUND_REMOVE)
         ReceivingTileService.refresh()
         super.onDestroy()

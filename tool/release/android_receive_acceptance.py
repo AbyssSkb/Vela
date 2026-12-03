@@ -84,6 +84,22 @@ def wake_lock():
                'DISABLED' not in line for line in locks[1].splitlines())
 
 
+def observe_lock(evidence, name, expected):
+    held = wake_lock()
+    evidence.fact(name, held)
+    require(held == expected, f'Unexpected receiving wake lock: {name}')
+
+
+def sleep_screen():
+    adb('shell', 'input', 'keyevent', 'KEYCODE_SLEEP')
+    wait_for(lambda: re.search(r'mWakefulness=(?:Asleep|Dozing)', adb('shell', 'dumpsys', 'power')), 'screen asleep')
+
+
+def wake_screen():
+    adb('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP')
+    adb('shell', 'wm', 'dismiss-keyguard')
+
+
 class Evidence:
     def __init__(self, directory):
         self.directory = directory
@@ -133,7 +149,10 @@ def paired(apk, exe, evidence, scenario):
     code = read_identity(root)  # The node has initialized its actual identity before sampling.
     if scenario == 'denied':
         home()
-        evidence.fact('wake_lock_background_no_peer', wake_lock())
+        observe_lock(evidence, 'wake_lock_background_no_peer', False)
+        sleep_screen()
+        observe_lock(evidence, 'wake_lock_locked_no_peer', False)
+        wake_screen()
         launch()
     with subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, bufsize=0) as process:
@@ -191,35 +210,75 @@ def verify_file(peer, fixture, evidence):
     evidence.fact(path.stem, {'verified_bytes': path.stat().st_size, 'sha256': digest})
 
 
-def enable_auto():
+def open_settings():
     root = wait_ui(lambda r: labeled_nodes(r, 'Settings') or labeled_nodes(r, 'Show menu'), 'home toolbar')
     if not labeled_nodes(root, 'Settings'):
         tap(root, 'Show menu')
         root = label('Settings')
     tap(root, 'Settings')
-    root = label('General')
+    return label('General')
+
+
+def settings_row(root, title):
     for _ in range(6):
-        switches = labeled_nodes(root, 'Auto accept')
-        if switches and switches[0].get('checkable') == 'true':
-            require(switches[0].get('checked') == 'false', 'Auto accept already enabled')
-            click(switches[0])
-            wait_ui(lambda r: any(n.get('checked') == 'true' for n in labeled_nodes(r, 'Auto accept')),
-                    'Auto accept enabled')
-            adb('shell', 'input', 'keyevent', 'BACK')
-            wait_ui(lambda r: labeled_nodes(r, 'Devices') and not nodes(r, CTA), 'automatic receive home')
-            return
+        if labeled_nodes(root, title):
+            return root
         scroll = next(n for n in root.iter('node') if n.get('scrollable') == 'true')
         x, y, right, bottom = bounds(scroll)
         mid = (x + right) // 2
         adb('shell', 'input', 'swipe', mid, y + (bottom-y)*4//5, mid, y + (bottom-y)//5, 400)
-        root = wait_ui(lambda r: labeled_nodes(r, 'Settings'), 'settings scroll')
-    raise RuntimeError('Auto accept switch not found')
+        root = label('Settings')
+    raise RuntimeError(f'Settings row not found: {title}')
+
+
+def enable_auto():
+    root = settings_row(open_settings(), 'Auto accept')
+    switch = next(n for n in labeled_nodes(root, 'Auto accept') if n.get('checkable') == 'true')
+    require(switch.get('checked') == 'false', 'Auto accept already enabled')
+    click(switch)
+    wait_ui(lambda r: any(n.get('checked') == 'true' for n in labeled_nodes(r, 'Auto accept')),
+            'Auto accept enabled')
+    adb('shell', 'input', 'keyevent', 'BACK')
+    wait_ui(lambda r: labeled_nodes(r, 'Devices') and not nodes(r, CTA), 'automatic receive home')
+
+
+def check_background_page(evidence):
+    root = settings_row(open_settings(), 'Background receiving')
+    tap(root, 'Background receiving')
+    wait_ui(lambda r: labeled_nodes(r, 'Service running') and labeled_nodes(r, 'Not exempt'),
+            'running with the default battery policy')
+    evidence.png('default-battery-background-settings')
+    wait_ui(lambda r: labeled_nodes(r, 'Receiving after a restart'), 'reboot guidance')
+    adb('shell', 'input', 'keyevent', 'BACK')
+    label('Settings')
+    adb('shell', 'input', 'keyevent', 'BACK')
+    label('Devices')
+
+
+def reboot_to_home():
+    boot_count = ('shell', 'settings', 'get', 'global', 'boot_count')
+    before = adb(*boot_count)
+    require(before.isdigit(), 'No system boot counter')
+    adb('reboot')
+    adb('wait-for-device', timeout=120)
+    def booted():
+        if adb('shell', 'getprop', 'sys.boot_completed', check=False) != '1':
+            return False
+        count = adb(*boot_count, check=False)
+        return count.isdigit() and int(count) > int(before)
+    wait_for(booted, 'emulator reboot', 180)
+    wake_screen()
+    wait_for(lambda: adb('shell', 'am', 'get-started-user-state', '0') == 'RUNNING_UNLOCKED',
+             'first unlock after reboot')
+    wait_for(lambda: is_foreground() is False, 'Android launcher after reboot')
+    wait_for(lambda: 'isForeground=true' in adb('shell', 'dumpsys', 'activity', 'services',
+             f'{PACKAGE}/.ReceivingService'), 'boot receiver starting foreground service')
 
 
 def denied_case(peer, work, evidence):
     evidence.png('paired-allow-alerts')
     home()
-    evidence.fact('wake_lock_background_idle_paired', wake_lock())
+    observe_lock(evidence, 'wake_lock_background_idle_paired', False)
     resume()
     choose_permission(evidence, False)
     adb('shell', 'am', 'force-stop', PACKAGE)
@@ -252,6 +311,11 @@ def denied_case(peer, work, evidence):
     verify_file(peer, fixture, evidence)  # No Android input while this offer is outstanding.
     require(is_foreground() is False and not permission() and not notification(), 'Automatic receipt prompted')
     evidence.fact('auto_saved_in_background_without_user_input', True)
+    reboot_to_home()
+    fixture = begin_file(peer, work, 'automatic-after-reboot', 64 * 1024)
+    verify_file(peer, fixture, evidence)
+    require(is_foreground() is False, 'Vela opened its activity after reboot')
+    evidence.fact('saved_after_first_unlock_without_opening_app', True)
 
 
 def channel_settings():
@@ -292,16 +356,17 @@ def notification_action():
 
 def allowed_case(peer, work, evidence):
     choose_permission(evidence, True)
+    check_background_page(evidence)
     home()
-    adb('shell', 'input', 'keyevent', 'KEYCODE_SLEEP')
-    wait_for(lambda: re.search(r'mWakefulness=(?:Asleep|Dozing)', adb('shell', 'dumpsys', 'power')), 'screen asleep')
+    sleep_screen()
+    wait_for(wake_lock, 'screen-off paired listener acquiring the lock', 10)
+    observe_lock(evidence, 'wake_lock_locked_paired_listener', True)
     # Limit the emulator's network (kbit/s), not Vela, to give dumpsys a genuine
     # in-flight interval. The transfer remains small even on a public relay.
     adb('emu', 'network', 'speed', '8192:8192')
     fixture = begin_file(peer, work, 'manual-notification', 16 * 1024 * 1024)
     wait_for(notification, 'incoming notification while device asleep')
-    adb('shell', 'input', 'keyevent', 'KEYCODE_WAKEUP')
-    adb('shell', 'wm', 'dismiss-keyguard')
+    wake_screen()
     adb('shell', 'cmd', 'statusbar', 'expand-notifications')
     action = notification_action()
     evidence.png('incoming-shade-action')
@@ -310,7 +375,10 @@ def allowed_case(peer, work, evidence):
     held = wake_lock()
     require(not select.select([peer.process.stdout], [], [], 0)[0], 'Receive ended before wake lock sample')
     evidence.fact('wake_lock_during_confirmed_receive', held)
+    require(held, 'No wake lock during the accepted receive')
     verify_file(peer, fixture, evidence)
+    wait_for(lambda: not wake_lock(), 'wake lock release after saving', 10)
+    observe_lock(evidence, 'wake_lock_after_save', False)
     adb('shell', 'cmd', 'statusbar', 'collapse')
     before = channel_importance()
     require(all(v > 0 for v in before.values()), 'Unexpected pre-block channel state')

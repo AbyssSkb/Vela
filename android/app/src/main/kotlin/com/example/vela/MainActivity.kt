@@ -257,7 +257,10 @@ class MainActivity : FlutterActivity() {
                     else
                         Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, uri)
                 }
-                "autostart" -> Intent(Settings.ACTION_SETTINGS)
+                "galaxy_sleep" ->
+                    Intent("com.samsung.android.sm.ACTION_OPEN_CHECKABLE_LISTACTIVITY")
+                        .setPackage("com.samsung.android.lool")
+                        .putExtra("activity_type", 2) // Samsung's documented Never sleeping apps list
                 "guide" -> {
                     val guide =
                         if (resources.configuration.locales[0].language == "zh")
@@ -273,7 +276,8 @@ class MainActivity : FlutterActivity() {
         val fallbacks =
             when (section) {
                 "battery_exemption" -> listOf(batteryExemptions)
-                "battery", "autostart", "guide" -> listOf(appSettings)
+                "galaxy_sleep" -> listOf(appSettings)
+                "battery", "guide" -> emptyList()
                 else ->
                     listOf(
                         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
