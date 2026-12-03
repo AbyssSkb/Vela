@@ -312,6 +312,10 @@ def denied_case(peer, work, evidence):
     require(is_foreground() is False and not permission() and not notification(), 'Automatic receipt prompted')
     evidence.fact('auto_saved_in_background_without_user_input', True)
     reboot_to_home()
+    # Like waiting for the phone to show as online on the desktop. The file
+    # itself is sent only once, with no input or Activity launch on Android.
+    peer.command('wait-until-reachable')
+    peer.event('reachable')
     fixture = begin_file(peer, work, 'automatic-after-reboot', 64 * 1024)
     verify_file(peer, fixture, evidence)
     require(is_foreground() is False, 'Vela opened its activity after reboot')

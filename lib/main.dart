@@ -1835,7 +1835,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     DiagnosticOperation? receiveDiagnostic;
     IncomingOfferPrompt? prompt;
     var receivedFromPeer = false;
-    var androidReceiving = false;
     void releaseJob({bool completed = false}) {
       final ownedJob = job;
       if (ownedJob == null) return;
@@ -1980,9 +1979,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       });
       if (Platform.isAndroid) {
         await backgroundChannel.invokeMethod<void>('receiveActive', true);
-        androidReceiving = true;
       }
-      final received = await receiveAcceptedContent(
+      final saving = receiveAcceptedContent(
         offer: offer,
         job: receivingJob,
         profile: widget.profile,
@@ -2016,6 +2014,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           operation: receiveDiagnostic,
         ),
       );
+      final received = Platform.isAndroid
+          ? await saving.whenComplete(
+              () =>
+                  backgroundChannel.invokeMethod<void>('receiveActive', false),
+            )
+          : await saving;
       if (received == null) {
         _recordDiagnosticEvent(
           'receiveCancelled',
@@ -2082,9 +2086,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       await Future<void>.delayed(const Duration(seconds: 1));
     } finally {
       releaseJob();
-      if (androidReceiving) {
-        await backgroundChannel.invokeMethod<void>('receiveActive', false);
-      }
       await prompt?.clearNotification();
     }
   }
@@ -5175,16 +5176,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       child: Row(
         key: const ValueKey('local-background-availability'),
         children: [
-          Expanded(
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                message,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ),
+          Expanded(child: Semantics(liveRegion: true, child: Text(message))),
           if (notificationIssue != null)
             Semantics(
               identifier: 'incoming-notification-action',

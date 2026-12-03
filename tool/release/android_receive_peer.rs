@@ -22,9 +22,21 @@ async fn main() -> Result<()> {
     node.replace_trusted_peers(vec![id.clone()]).await?;
     node.end_pairing(id.clone()).await?;
     println!("paired");
-    for path in commands {
+    for command in commands {
+        let path = command?;
+        if path == "wait-until-reachable" {
+            tokio::time::timeout(Duration::from_secs(75), async {
+                while node.check_peer_fresh(id.clone()).await.is_err() {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+            })
+            .await
+            .context("paired phone did not return after reboot")?;
+            println!("reachable");
+            continue;
+        }
         let job = node.new_transfer_job()?;
-        let send = job.send_file(id.clone(), path?, "file".into());
+        let send = job.send_file(id.clone(), path, "file".into());
         tokio::pin!(send);
         let mut observed = false;
         loop {
