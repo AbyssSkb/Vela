@@ -37,6 +37,8 @@ On Android 10 and later, the system share menu can suggest paired Vela devices. 
 
 On macOS, share files and text separately. Vela joins multiple shared text items into one message. A share that was staged but not completed can appear again after restarting Vela; confirm the recipient only if you still want to send it. If the previous transfer was interrupted near completion, check the receiving device before sending again.
 
+To send from the Mac menu bar, click the Vela icon. If you have no paired devices, choose **Add a device…**. Otherwise, click a device under **Send files to**, select your files, and click **Send**. The file picker shows the destination; cancelling sends nothing. To pick files first, use **Send files…** instead.
+
 | What you want to send | Choose |
 | --- | --- |
 | One file or a batch | **Files**. A batch supports up to 100 files. |

@@ -242,35 +242,29 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
       menu.addItem(.separator())
     }
 
-    for device in menuDevices {
-      guard let name = device["name"], let status = device["label"] else { continue }
-      let item = menuItem(shortMenuTitle(name))
-      let image = deviceLight(for: device["presence"])
-      // A read-only NSMenuItem title uses the disabled text color.
-      let label = NSTextField(labelWithString: item.title)
-      label.font = NSFont.menuFont(ofSize: 0)
-      label.lineBreakMode = .byTruncatingMiddle
-      let size = label.fittingSize
-      label.frame = NSRect(x: 36, y: (24 - size.height) / 2,
-                           width: min(size.width, 280), height: size.height)
-      let light = NSImageView(image: image)
-      light.frame = NSRect(origin: NSPoint(x: 17, y: 5.5), size: image.size)
-      let row = NSView(frame: NSRect(x: 0, y: 0, width: label.frame.maxX + 16, height: 24))
-      row.addSubview(light)
-      row.addSubview(label)
-      row.setAccessibilityElement(true)
-      row.setAccessibilityRole(.staticText)
-      row.setAccessibilityLabel("\(name), \(status)")
-      label.setAccessibilityElement(false)
-      light.setAccessibilityElement(false)
-      item.view = row
-      menu.addItem(item)
+    if menuDevices.isEmpty {
+      menu.addItem(menuItem(
+        chinese ? "添加设备…" : "Add a device…", icon: "plus",
+        action: #selector(addDeviceFromMenu)))
+    } else {
+      menu.addItem(menuHeading(chinese ? "发送文件到" : "Send files to"))
+      for device in menuDevices {
+        guard let peer = device["id"], let name = device["name"] else { continue }
+        let item = menuItem("\(shortMenuTitle(name))…", action: #selector(pickMenuFiles(_:)))
+        item.representedObject = peer
+        item.image = deviceLight(for: device["presence"])
+        if let status = device["label"] {
+          item.toolTip = "\(name), \(status)"
+          item.setAccessibilityHelp(status)
+        }
+        menu.addItem(item)
+      }
+      menu.addItem(.separator())
     }
-    if !menuDevices.isEmpty { menu.addItem(.separator()) }
 
     menu.addItem(menuItem(
       chinese ? "发送文件…" : "Send files…", icon: "paperplane",
-      action: #selector(pickMenuFiles)))
+      action: #selector(pickMenuFiles(_:))))
     if let menuSendError { menu.addItem(menuItem(shortMenuTitle(menuSendError))) }
     menu.addItem(menuItem(
       chinese ? "打开接收文件夹" : "Open received folder", icon: "folder",
@@ -293,14 +287,44 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
   }
   func menuDidClose(_ menu: NSMenu) { openStatusMenu = nil }
 
-  @objc private func pickMenuFiles() {
+  @objc private func addDeviceFromMenu() {
+    showWindow()
+    mainWindow?.openAddDevice()
+  }
+
+  @objc private func pickMenuFiles(_ item: NSMenuItem) {
+    let peer = item.representedObject as? String
     let panel = NSOpenPanel()
     panel.canChooseDirectories = false
     panel.allowsMultipleSelection = true
-    NSApp.activate(ignoringOtherApps: true)
-    panel.begin { [weak self] result in
-      if result == .OK { _ = self?.chooseMenuRecipient(for: panel.urls) }
+    if let peer {
+      guard let name = menuDevices.first(where: { $0["id"] == peer })?["name"] else { return }
+      let title = shortMenuTitle(name)
+      panel.message = menuIsChinese ? "发送给「\(title)」" : "Send files to “\(title)”"
+      panel.prompt = menuIsChinese ? "发送" : "Send"
     }
+    presentMenuFilePanel(panel) { [weak self] urls in
+      guard let self, let urls else { return }
+      guard let files = prepareMenuFiles(urls) else {
+        menuSendError = urls.count > 100
+          ? (menuIsChinese ? "每次最多发送 100 个文件" : "Choose up to 100 files")
+          : (menuIsChinese ? "无法读取所选文件" : "Could not read the selected files")
+        updateStatusItem()
+        return
+      }
+      if let peer {
+        sendMenuFiles(MenuFileSelection(peer: peer, files: files))
+      } else if let button = statusItem?.button {
+        dismissReceiptPreview()
+        let targets = menuTargets(for: urls, files: files)
+        DispatchQueue.main.async { targets.popUp(positioning: nil, at: .zero, in: button) }
+      }
+    }
+  }
+
+  func presentMenuFilePanel(_ panel: NSOpenPanel, completion: @escaping ([URL]?) -> Void) {
+    NSApp.activate(ignoringOtherApps: true)
+    panel.begin { result in completion(result == .OK ? panel.urls : nil) }
   }
 
   private func menuFileTitle(_ urls: [URL]) -> String {
@@ -548,15 +572,6 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
     }
   }
 
-  @discardableResult
-  func chooseMenuRecipient(for urls: [URL]) -> Bool {
-    guard let button = statusItem?.button, let files = prepareMenuFiles(urls) else { return false }
-    dismissReceiptPreview()
-    let targets = menuTargets(for: urls, files: files)
-    DispatchQueue.main.async { targets.popUp(positioning: nil, at: .zero, in: button) }
-    return true
-  }
-
   private func prepareMenuFiles(_ urls: [URL]) -> [[String: Any]]? {
     guard !urls.isEmpty, urls.count <= 100,
       urls.allSatisfy({ url in
@@ -597,8 +612,12 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
   }
 
   @objc private func sendMenuSelection(_ item: NSMenuItem) {
-    guard let selection = item.representedObject as? MenuFileSelection,
-      let window = NSApp.windows.compactMap({ $0 as? MainFlutterWindow }).first else { return }
+    guard let selection = item.representedObject as? MenuFileSelection else { return }
+    sendMenuFiles(selection)
+  }
+
+  func sendMenuFiles(_ selection: MenuFileSelection) {
+    guard let window = mainWindow else { return }
     menuSendError = nil
     updateStatusItem()
     if selection.peer == nil { showWindow() }
@@ -803,12 +822,14 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate, NSMenuD
     NSApp.orderFrontStandardAboutPanel(options: [.applicationVersion: version].compactMapValues { $0 })
   }
 
+  private var mainWindow: MainFlutterWindow? {
+    NSApp.windows.first { $0 is MainFlutterWindow } as? MainFlutterWindow
+  }
+
   @objc func showWindow() {
     statusMenu.cancelTracking()
     NSApplication.shared.activate(ignoringOtherApps: true)
-    if let window = NSApplication.shared.windows.first(where: { $0 is MainFlutterWindow })
-      as? MainFlutterWindow
-    {
+    if let window = mainWindow {
       if window.isMiniaturized { window.deminiaturize(nil) }
       window.makeKeyAndOrderFront(nil)
       window.notifyVisible()

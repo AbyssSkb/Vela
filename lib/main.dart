@@ -385,6 +385,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     onPairingStarted: (id) => presenceController.pairingStarted(id),
   );
   String? activePairingPeer;
+  bool _addDeviceDialogShowing = false;
   DialogRoute<void>? _deviceCodeRoute;
   MaterialPageRoute<void>? _settingsRoute;
   bool get outgoingPairingUiActive => activePairingPeer != null;
@@ -548,6 +549,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       backgroundChannel.setMethodCallHandler((call) async {
         if (call.method == 'openSettings') {
           unawaited(_showSettings());
+          return null;
+        }
+        if (call.method == 'openAddDevice') {
+          unawaited(_addDevice());
           return null;
         }
         if (call.method == 'backgroundPreferenceChanged' &&
@@ -2271,14 +2276,25 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   });
 
   Future<void> _addDevice({String initialCode = ''}) async {
-    if (shuttingDown || updates.installing) return;
-    if (outgoingPairingUiActive || contentOperationActive || changingRelay) {
+    if (node == null) await startup;
+    if (!mounted ||
+        node == null ||
+        shuttingDown ||
+        updates.installing ||
+        _deviceActionsBlocked ||
+        changingRelay ||
+        awaitingOfferDecision ||
+        _addDeviceDialogShowing) {
       return;
     }
-    final id = await showDialog<String>(
-      context: context,
-      builder: (_) => AddDeviceDialog(initialCode: initialCode),
-    );
+    _addDeviceDialogShowing = true;
+    final id =
+        await showDialog<String>(
+          context: context,
+          builder: (_) => AddDeviceDialog(initialCode: initialCode),
+        ).whenComplete(() {
+          _addDeviceDialogShowing = false;
+        });
     if (id == null || node == null || changingRelay || !mounted) return;
     if (id == node!.id()) {
       _message(
