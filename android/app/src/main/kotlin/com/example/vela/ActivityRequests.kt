@@ -14,6 +14,16 @@ internal class ActivityRequests {
     var pendingSave: Pair<List<String>, MethodChannel.Result>? = null
     var saveCancelled = false
     var pendingMedia: MethodChannel.Result? = null
+    private val notificationReplies = ArrayDeque<MethodChannel.Result>()
+
+    fun beginNotifications(result: MethodChannel.Result): Boolean {
+        notificationReplies.addLast(result)
+        return notificationReplies.size == 1
+    }
+
+    fun finishNotifications(granted: Boolean) {
+        while (notificationReplies.isNotEmpty()) notificationReplies.removeFirst().success(granted)
+    }
 
     fun takeExport() = pendingExport.also { pendingExport = null }
     fun takeDirectory() = pendingDirectory.also { pendingDirectory = null }
@@ -28,6 +38,7 @@ internal class ActivityRequests {
     fun takeMedia() = pendingMedia.also { pendingMedia = null }
 
     fun finishHost() {
+        finishNotifications(false)
         takeFolderPick()?.success(null)
         takeMedia()?.success(emptyList<String>())
         takeDirectory()?.success(false)

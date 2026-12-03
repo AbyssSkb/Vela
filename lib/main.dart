@@ -303,9 +303,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   static const clipboardChannel = PlatformClipboard.channel;
   static const shareChannel = MethodChannel('vela/share');
   static const backgroundChannel = MethodChannel('vela/background');
-  ({bool enabled, bool autoAccept, Map<Object?, Object?> status})?
+  ({bool enabled, bool manualAlerts, Map<Object?, Object?> status})?
   _backgroundAvailability;
   String? _dismissedBackgroundNotice;
+  bool _openingIncomingAlerts = false;
   int _backgroundStatusRequest = 0;
   late final runtime = AppRuntime(
     profile: widget.profile,
@@ -3278,22 +3279,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   BackgroundReceiving? get _backgroundSetting =>
       BackgroundReceiving.forOS(defaultTargetPlatform.name.toLowerCase());
 
-  String? _backgroundNotificationIssue(
-    Map<Object?, Object?> status, {
-    required bool enabled,
-    required bool autoAccept,
-  }) {
-    if (_backgroundSetting != BackgroundReceiving.androidService ||
-        !enabled ||
-        autoAccept ||
-        status['showRequests'] == false) {
-      return null;
+  Future<void> _enableIncomingAlerts(Map<Object?, Object?> status) async {
+    setState(() => _openingIncomingAlerts = true);
+    try {
+      await IncomingAlertIssue.enable(status);
+    } on PlatformException {
+      if (mounted) _message(t.backgroundSettingsOpenFailed);
+    } finally {
+      if (mounted) await _refreshBackgroundAvailability();
+      if (mounted) setState(() => _openingIncomingAlerts = false);
     }
-    return switch (status) {
-      {'allNotifications': false} => t.backgroundAppNotificationsOff,
-      {'notifications': false} => t.backgroundAllowRequests,
-      _ => null,
-    };
   }
 
   Future<void> _refreshBackgroundAvailability() async {
@@ -3311,22 +3306,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final enabled =
         status['enabled'] as bool? ??
         setting.enabled(preferences, widget.profile);
-    final autoAccept =
-        preferences.getBool('auto_accept_${widget.profile}') ?? false;
+    // A user who muted request alerts in Vela should not be nagged on Home.
+    final manualAlerts =
+        !(preferences.getBool('auto_accept_${widget.profile}') ?? false) &&
+        status['showRequests'] != false;
     setState(() {
       if (status.isNotEmpty &&
           !setting.needsAttention(enabled, status) &&
-          _backgroundNotificationIssue(
-                status,
-                enabled: enabled,
-                autoAccept: autoAccept,
-              ) ==
-              null) {
+          setting.alertIssue(enabled, status, manual: manualAlerts) == null) {
         _dismissedBackgroundNotice = null;
       }
       _backgroundAvailability = status.isEmpty
           ? null
-          : (enabled: enabled, autoAccept: autoAccept, status: status);
+          : (enabled: enabled, manualAlerts: manualAlerts, status: status);
     });
   }
 
@@ -5152,18 +5144,23 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         peers.isEmpty) {
       return null;
     }
-    final notificationIssue = _backgroundNotificationIssue(
+    final notificationIssue = background.alertIssue(
+      availability.enabled,
       availability.status,
-      enabled: availability.enabled,
-      autoAccept: availability.autoAccept,
+      manual: availability.manualAlerts,
     );
     if (notificationIssue == null &&
         !background.needsAttention(availability.enabled, availability.status)) {
       return null;
     }
     final message =
-        notificationIssue ??
-        background.statusText(t, availability.enabled, availability.status);
+        notificationIssue?.message(t) ??
+        background.statusText(
+          t,
+          availability.enabled,
+          availability.status,
+          manual: false,
+        );
     if (message == _dismissedBackgroundNotice) return null;
     void dismiss() => setState(() => _dismissedBackgroundNotice = message);
     return ActivityNotice(
@@ -5180,19 +5177,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               ),
             ),
           ),
-          TextButton(
-            onPressed: () async {
-              dismiss();
-              if (notificationIssue == null) {
-                await _showBackgroundSettings();
-              } else {
-                await _showSettings();
-              }
-            },
-            child: Text(
-              notificationIssue == null ? t.settings : t.notificationSettings,
+          if (notificationIssue != null)
+            Semantics(
+              identifier: 'incoming-notification-action',
+              child: TextButton(
+                key: const ValueKey('incoming-notification-action'),
+                onPressed: _openingIncomingAlerts
+                    ? null
+                    : () => _enableIncomingAlerts(availability.status),
+                child: Text(notificationIssue.action(t)),
+              ),
+            )
+          else
+            TextButton(
+              onPressed: _showBackgroundSettings,
+              child: Text(t.settings),
             ),
-          ),
           IconButton(
             tooltip: t.close,
             onPressed: dismiss,

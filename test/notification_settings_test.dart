@@ -40,6 +40,10 @@ void main() {
           return status;
         case 'settings':
           opened.add((call.arguments as Map)['section'] as String);
+        case 'requestNotifications':
+          expect(status['canRequestNotifications'], isTrue);
+          status['canRequestNotifications'] = false;
+          return false;
         case 'setNotificationPreference':
           final choice = call.arguments as Map;
           status[choice['category'] as String] = choice['enabled'] as bool;
@@ -125,6 +129,23 @@ void main() {
       expect(active(tester, live), isTrue);
       expect(active(tester, requests), isTrue);
       expect(active(tester, persistent), isFalse);
+    },
+  );
+
+  testWidgets(
+    'asking for incoming alerts is optional and denial stays actionable',
+    (tester) async {
+      status['allNotifications'] = false;
+      status['requestNotifications'] = false;
+      status['canRequestNotifications'] = true;
+      await pumpSettings(tester);
+      expect(status['canRequestNotifications'], isTrue);
+      await tap(tester, requests);
+      expect(status['canRequestNotifications'], isFalse);
+      expect(opened, isEmpty);
+      expect(active(tester, requests), isFalse);
+      await tap(tester, requests);
+      expect(opened, ['notification_app']);
     },
   );
 

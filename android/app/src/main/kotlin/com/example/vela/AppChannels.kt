@@ -182,35 +182,35 @@ class AppChannels(private val context: VelaApplication) {
                     result.success(null)
                 } else result.error("notifications", "Invalid notification preference", null)
             }
+            "requestNotifications" -> {
+                val activity = context.currentActivity
+                if (activity == null) result.success(NotificationChannels.permissionGranted(context))
+                else activity.requestNotifications(result)
+            }
             "status" -> {
                 NotificationChannels.ensure(context)
                 val power = context.getSystemService(PowerManager::class.java)
                 val activity = context.getSystemService(ActivityManager::class.java)
                 val manager = context.getSystemService(NotificationManager::class.java)
-                val offers =
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                        manager.getNotificationChannel(ReceivingService.OFFERS)
-                    else null
+                val notifications = NotificationManagerCompat.from(context)
+                val allNotifications = notifications.areNotificationsEnabled()
                 fun channelEnabled(id: String) =
-                    NotificationManagerCompat.from(context).areNotificationsEnabled() &&
+                    allNotifications &&
                         (Build.VERSION.SDK_INT < 26 ||
                             manager.getNotificationChannel(id)?.importance !=
                                 NotificationManager.IMPORTANCE_NONE)
+                val requestNotifications = channelEnabled(ReceivingService.OFFERS)
                 result.success(
                     mapOf(
                         "enabled" to ReceivingService.isEnabled(context),
                         "running" to ReceivingService.running,
                         "nodeReady" to context.nodeReady,
                         "networkBlocked" to context.networkBlocked,
-                        "notifications" to
-                            (NotificationManagerCompat.from(context)
-                                .areNotificationsEnabled() &&
-                                (offers == null ||
-                                    offers.importance !=
-                                        NotificationManager.IMPORTANCE_NONE)),
-                        "allNotifications" to
-                            NotificationManagerCompat.from(context).areNotificationsEnabled(),
-                        "requestNotifications" to channelEnabled(ReceivingService.OFFERS),
+                        "notifications" to requestNotifications,
+                        "allNotifications" to allNotifications,
+                        "requestNotifications" to requestNotifications,
+                        "canRequestNotifications" to
+                            (!allNotifications && NotificationChannels.canRequestPermission(context)),
                         "serviceNotifications" to channelEnabled(ReceivingService.CHANNEL),
                         NotificationChannels.SHOW_REQUESTS to
                             NotificationChannels.enabled(context, NotificationChannels.SHOW_REQUESTS),
@@ -225,8 +225,7 @@ class AppChannels(private val context: VelaApplication) {
                         "liveSupported" to (Build.VERSION.SDK_INT >= 36),
                         "liveAllowed" to
                             (Build.VERSION.SDK_INT >= 36 &&
-                                NotificationManagerCompat.from(context)
-                                    .canPostPromotedNotifications()),
+                                notifications.canPostPromotedNotifications()),
                         "batteryExempt" to
                             (Build.VERSION.SDK_INT < 23 ||
                                 power.isIgnoringBatteryOptimizations(context.packageName)),

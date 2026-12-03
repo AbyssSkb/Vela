@@ -10,6 +10,61 @@ import 'notice.dart';
 import 'page_layout.dart';
 import 'settings_row_title.dart';
 
+enum IncomingAlertIssue {
+  permission,
+  appSettings,
+  channelSettings,
+  muted;
+
+  static IncomingAlertIssue? _systemIssue(Map<Object?, Object?> status) =>
+      switch (status) {
+        {'allNotifications': false, 'canRequestNotifications': true} =>
+          permission,
+        {'allNotifications': false} => appSettings,
+        {'requestNotifications': false} => channelSettings,
+        _ => null,
+      };
+
+  static IncomingAlertIssue? from(Map<Object?, Object?> status) =>
+      status['showRequests'] == false ? muted : _systemIssue(status);
+
+  String message(AppLocalizations t) => switch (this) {
+    permission => t.backgroundAlertInvitation,
+    appSettings => t.backgroundAppNotificationsOff,
+    channelSettings || muted => t.backgroundAllowRequests,
+  };
+
+  String action(AppLocalizations t) => switch (this) {
+    permission || muted => t.backgroundEnableAlerts,
+    appSettings || channelSettings => t.backgroundOpenAlertSettings,
+  };
+
+  // Only called by a user action. A denial never falls through to Settings.
+  static Future<void> enable(Map<Object?, Object?> status) async {
+    const channel = BackgroundReceiving.channel;
+    if (status['showRequests'] == false) {
+      await channel.invokeMethod<void>('setNotificationPreference', {
+        'category': 'showRequests',
+        'enabled': true,
+      });
+    }
+    switch (_systemIssue(status)) {
+      case permission:
+        await channel.invokeMethod<bool>('requestNotifications');
+      case appSettings:
+      case channelSettings:
+        await channel.invokeMethod<void>('settings', {
+          'section': status['allNotifications'] == false
+              ? 'notification_app'
+              : 'notification_requests',
+        });
+      case muted:
+      case null:
+        break;
+    }
+  }
+}
+
 enum BackgroundReceiving {
   androidService('status'),
   macKeepAwake('macBackgroundStatus'),
@@ -68,42 +123,62 @@ enum BackgroundReceiving {
         desktopTray => status['trayAvailable'] == false,
       };
 
+  IncomingAlertIssue? alertIssue(
+    bool? enabled,
+    Map<Object?, Object?> status, {
+    required bool manual,
+  }) {
+    if (this != androidService ||
+        enabled != true ||
+        !manual ||
+        status['running'] == false ||
+        status['nodeReady'] == false ||
+        status['networkBlocked'] == true ||
+        status['restricted'] == true) {
+      return null;
+    }
+    return IncomingAlertIssue.from(status);
+  }
+
   String statusText(
     AppLocalizations t,
     bool? enabled,
-    Map<Object?, Object?> status,
-  ) => switch ((this, enabled)) {
-    (_, null) => t.unknown,
-    (macKeepAwake, false) => t.backgroundMacMaySleep,
-    (macKeepAwake, true) => switch (status['active']) {
-      true => t.backgroundMacAwake,
-      false => t.backgroundMacInactive,
-      _ => t.unknown,
-    },
-    (_, false) => t.backgroundStartHint,
-    (desktopTray, true) => switch (status['trayAvailable']) {
-      false => t.backgroundTrayUnavailable,
-      true when status['running'] == true => t.backgroundTrayReady,
-      _ => t.unknown,
-    },
-    (androidService, true)
-        when status['running'] == true &&
-            status['nodeReady'] == true &&
-            status['networkBlocked'] == true =>
-      t.backgroundNetworkBlocked,
-    (androidService, true) => switch (recoverySettings(status)) {
-      'battery' => t.backgroundCheckBattery,
-      'battery_exemption' => t.backgroundBatteryLimitsLockedReceiving,
-      _ => switch (status) {
-        {'running': false} ||
-        {'nodeReady': false} => t.backgroundServiceStopped,
-        _ when _lowPowerStandbyRestricts(status) =>
-          t.backgroundLowPowerStandbyRestricted,
-        {'running': true, 'nodeReady': true} => t.backgroundServiceReady,
-        _ => t.unknown,
-      },
-    },
-  };
+    Map<Object?, Object?> status, {
+    bool manual = true,
+  }) =>
+      alertIssue(enabled, status, manual: manual)?.message(t) ??
+      switch ((this, enabled)) {
+        (_, null) => t.unknown,
+        (macKeepAwake, false) => t.backgroundMacMaySleep,
+        (macKeepAwake, true) => switch (status['active']) {
+          true => t.backgroundMacAwake,
+          false => t.backgroundMacInactive,
+          _ => t.unknown,
+        },
+        (_, false) => t.backgroundStartHint,
+        (desktopTray, true) => switch (status['trayAvailable']) {
+          false => t.backgroundTrayUnavailable,
+          true when status['running'] == true => t.backgroundTrayReady,
+          _ => t.unknown,
+        },
+        (androidService, true)
+            when status['running'] == true &&
+                status['nodeReady'] == true &&
+                status['networkBlocked'] == true =>
+          t.backgroundNetworkBlocked,
+        (androidService, true) => switch (recoverySettings(status)) {
+          'battery' => t.backgroundCheckBattery,
+          'battery_exemption' => t.backgroundBatteryLimitsLockedReceiving,
+          _ => switch (status) {
+            {'running': false} ||
+            {'nodeReady': false} => t.backgroundServiceStopped,
+            _ when _lowPowerStandbyRestricts(status) =>
+              t.backgroundLowPowerStandbyRestricted,
+            {'running': true, 'nodeReady': true} => t.backgroundServiceReady,
+            _ => t.unknown,
+          },
+        },
+      };
 
   Future<void> setPreferenceEnabled(
     String profile,
@@ -188,6 +263,7 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
   static const channel = BackgroundReceiving.channel;
   Map<Object?, Object?> status = {};
   bool? enabled;
+  bool autoAccept = false;
   bool changing = false;
   static const setting = BackgroundReceiving.androidService;
   @override
@@ -224,6 +300,7 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
         enabled =
             current['enabled'] as bool? ??
             (prefs == null ? null : setting.enabled(prefs, widget.profile));
+        autoAccept = prefs?.getBool('auto_accept_${widget.profile}') ?? false;
         status = current;
       });
     }
@@ -256,6 +333,24 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
     }
   }
 
+  Future<void> _enableAlerts() async {
+    setState(() => changing = true);
+    try {
+      await IncomingAlertIssue.enable(status);
+    } on PlatformException {
+      if (mounted) {
+        showNotice(
+          context,
+          AppLocalizations.of(context)!.backgroundSettingsOpenFailed,
+          kind: NoticeKind.error,
+        );
+      }
+    } finally {
+      if (mounted) await _refresh();
+      if (mounted) setState(() => changing = false);
+    }
+  }
+
   Future<void> _openSettings(String section) async {
     try {
       await channel.invokeMethod<void>('settings', {'section': section});
@@ -279,6 +374,7 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
     final isOplus = ['oneplus', 'oppo', 'realme'].contains(manufacturer);
     final running = status['running'] as bool?;
     final nodeReady = status['nodeReady'] as bool?;
+    final alert = setting.alertIssue(enabled, status, manual: !autoAccept);
     final serviceTitle = switch ((running, nodeReady)) {
       (true, true) => t.backgroundServiceReady,
       (false, _) when enabled == false => t.backgroundStartHint,
@@ -312,9 +408,11 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
           children: [
             PageStatus(
               icon: Icons.settings_input_antenna_rounded,
-              title: serviceTitle,
-              detail: serviceLimit,
-              attention: setting.needsAttention(enabled, status),
+              title: alert?.message(t) ?? serviceTitle,
+              detail: alert == null ? serviceLimit : serviceTitle,
+              attention:
+                  (alert != null && alert != IncomingAlertIssue.muted) ||
+                  setting.needsAttention(enabled, status),
             ),
             const SizedBox(height: 12),
             PageGroup(
@@ -325,6 +423,11 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
                     value: enabled ?? false,
                     onChanged: changing || enabled == null ? null : _toggle,
                   ),
+                  if (alert != null)
+                    recoveryButton(
+                      alert.action(t),
+                      changing ? null : _enableAlerts,
+                    ),
                   if (needsRetry)
                     recoveryButton(
                       t.retry,

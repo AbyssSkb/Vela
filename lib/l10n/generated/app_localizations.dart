@@ -1415,14 +1415,32 @@ abstract class AppLocalizations {
   /// No description provided for @backgroundAllowRequests.
   ///
   /// In en, this message translates to:
-  /// **'Request notifications are off'**
+  /// **'Request alerts off. Open Vela to accept.'**
   String get backgroundAllowRequests;
 
   /// No description provided for @backgroundAppNotificationsOff.
   ///
   /// In en, this message translates to:
-  /// **'Vela notifications are off'**
+  /// **'Notifications off. Open Vela to accept.'**
   String get backgroundAppNotificationsOff;
+
+  /// No description provided for @backgroundAlertInvitation.
+  ///
+  /// In en, this message translates to:
+  /// **'Get notified when a device sends you something.'**
+  String get backgroundAlertInvitation;
+
+  /// No description provided for @backgroundEnableAlerts.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow alerts'**
+  String get backgroundEnableAlerts;
+
+  /// No description provided for @backgroundOpenAlertSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Open settings'**
+  String get backgroundOpenAlertSettings;
 
   /// No description provided for @backgroundOpenBatterySettings.
   ///

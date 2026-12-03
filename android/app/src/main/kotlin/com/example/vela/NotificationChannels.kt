@@ -1,8 +1,10 @@
 package com.example.vela
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
 
@@ -13,9 +15,27 @@ object NotificationChannels {
     const val SHOW_TRANSFERS = "showTransfers"
     const val SHOW_REQUESTS = "showRequests"
     const val SHOW_LIVE = "showLive"
+    private const val PERMISSION_REQUESTED = "postNotificationsRequested"
 
     private fun preferences(context: Context) =
         context.getSharedPreferences("notifications", Context.MODE_PRIVATE)
+
+    internal fun permissionGranted(context: Context): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        else context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+
+    internal fun canRequestPermission(
+        context: Context,
+        granted: Boolean = permissionGranted(context),
+    ): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !granted && !preferences(context).getBoolean(PERMISSION_REQUESTED, false)
+
+    internal fun markPermissionRequested(context: Context) {
+        preferences(context).edit().putBoolean(PERMISSION_REQUESTED, true).apply()
+    }
 
     fun enabled(context: Context, category: String): Boolean =
         preferences(context).getBoolean(category, true)

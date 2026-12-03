@@ -30,16 +30,30 @@ void main() {
           'background_receive_test': true,
         });
         var permission = false;
+        var asked = false;
+        final opened = <String>[];
         tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
           const MethodChannel('vela/background'),
-          (call) async => call.method == 'status'
-              ? {
-                  'running': true,
-                  'nodeReady': true,
-                  'notifications': permission,
-                  'requestNotifications': permission,
-                }
-              : null,
+          (call) async {
+            if (call.method == 'status') {
+              return {
+                'running': true,
+                'nodeReady': true,
+                'allNotifications': permission,
+                'canRequestNotifications': !asked,
+                'requestNotifications': permission,
+              };
+            }
+            if (call.method == 'requestNotifications') {
+              expect(asked, isFalse);
+              asked = true;
+              return false;
+            }
+            if (call.method == 'settings') {
+              opened.add((call.arguments as Map)['section'] as String);
+            }
+            return null;
+          },
         );
         await tester.pumpWidget(
           const VelaApp(
@@ -61,17 +75,27 @@ void main() {
           matching: find.byKey(const ValueKey('activity-notice')),
         );
         expect(tester.getBottomLeft(notice).dy, 480);
-        expect(find.text('Request notifications are off'), findsOneWidget);
-        await tester.tap(find.widgetWithText(TextButton, 'Notifications'));
-        await tester.pumpAndSettle();
-        expect(
-          find.widgetWithText(SwitchListTile, 'Incoming requests'),
-          findsOneWidget,
+        expect(asked, isFalse);
+        final action = find.byKey(
+          const ValueKey('incoming-notification-action'),
         );
+        expect(find.text('Allow alerts'), findsOneWidget);
+        await tester.tap(action);
+        final denied = find.text('Notifications off. Open Vela to accept.');
+        await waitForHome(tester, () => denied.evaluate().isNotEmpty);
+        expect(asked, isTrue);
+        expect(opened, isEmpty);
+        expect(denied, findsOneWidget);
+        await tester.tap(action);
+        await waitForHome(tester, () => opened.isNotEmpty);
+        expect(opened, ['notification_app']);
+        expect(action, findsOneWidget);
         permission = true;
-        await tester.pageBack();
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 350));
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await waitForHome(tester, () => availability.evaluate().isEmpty);
         expect(availability, findsNothing);
         expect(tester.getTopLeft(peer).dy, before.dy);
       },
