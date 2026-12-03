@@ -8,7 +8,7 @@
 
 | 平台 | Vela 怎么保持可用 |
 | --- | --- |
-| Android | 开启后台接收后，`ReceivingService` 运行前台服务并持有部分唤醒锁。系统重建服务时读取已保存的设置。重启后首次解锁，`BootReceiver` 收到 `BOOT_COMPLETED` 后按同一设置启动服务。 |
+| Android | 开启后台接收后，`ReceivingService` 运行前台服务。正在收件和保存时持有部分唤醒锁；已配对且手机熄屏时也持有，以便等待来件。没有传输时，若屏幕可交互或没有配对设备，就不持有接收锁。系统重建服务、重启后首次解锁收到 `BOOT_COMPLETED` 时，都会遵循已保存的后台设置。 |
 | macOS | 窗口关闭后保留进程和菜单栏入口。可选的「后台保持可用」阻止空闲系统睡眠。macOS 13 起可以配置登录启动，由系统管理登录项。网络变化和唤醒事件会通知 Flutter 恢复节点和在线状态。 |
 | Windows / Linux | 后台接收开启且托盘可用时，关闭窗口后应用继续在托盘运行。窗口、通知和退出由桌面集成层协调。 |
 
@@ -18,7 +18,7 @@ Android 的接收服务可启动共享 FlutterEngine，即使前台没有 Activi
 
 - **前台服务。** 当前声明的类型是 `specialUse`。`START_STICKY` 允许系统在回收进程后尝试重建服务，回调可能携带空 Intent。应用从后台主动启动新服务则受 Android 12 起的启动限制。评估 `connectedDevice` 或其他服务类型时，先核对 Vela 的真实用途和所需权限。 [Service API](https://developer.android.com/reference/android/app/Service#START_STICKY) · [后台启动限制](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start) · [服务类型](https://developer.android.com/develop/background-work/services/fgs/service-types)
 - **重启和主动停止。** 首次解锁后，Vela 可以加载受凭据保护的身份与配对数据。之后再次锁屏时，数据仍可访问。对于以 API 33 或以上为目标的应用，Android 13 起的「受限」电池模式可能延迟开机广播。用户主动停止 Vela 后，接收可以停止。 [Direct Boot](https://developer.android.com/privacy-and-security/direct-boot) · [开机启动限制](https://developer.android.com/about/versions/15/behavior-changes-15#fgs-boot-completed) · [后台电池受限](https://developer.android.com/about/versions/13/behavior-changes-13#battery-resource-utilization) · [主动停止应用](https://developer.android.com/develop/background-work/services/fgs/handle-user-stopping)
-- **自启动设置。** Vela 提供系统设置入口。开启后台接收后，Android 投递开机广播时会启动接收服务。 [开机接收器](../android/app/src/main/kotlin/com/example/vela/BootReceiver.kt)
+- **自启动设置。** 原生 Android 没有单独的「自启动权限」。Vela 说明首次解锁和强制停止的影响，不会让用户去系统设置首页寻找不存在的开关。ColorOS 和澎湃 OS 按各自的菜单排查；三星设备优先打开[官方支持的从不休眠名单](https://developer.samsung.com/mobile/app-management.html)，不支持时打开 Vela 的应用详情。这些入口不能证明厂商会投递开机广播。
 - **熄屏和电池优化。** 部分唤醒锁可以在屏幕关闭时保持 CPU 运行。Doze 仍可限制网络。点「电池优化豁免」由 Android 显示针对 Vela 的确认。已豁免或系统无法显示确认时，打开系统豁免列表。系统后台活动限制在应用信息里单独管理。豁免允许 Doze 期间继续使用网络和部分唤醒锁。低功耗待机是独立的系统策略，可以另外限制网络。 [Doze 与豁免](https://developer.android.com/training/monitoring-device-state/doze-standby#support_for_other_use_cases) · [低功耗待机](https://developer.android.com/reference/android/os/PowerManager#isLowPowerStandbyEnabled())
 - **网络恢复和通知。** 默认网络解禁后，Vela 复用已有的网络恢复逻辑。需要手动接受文件时，系统的通知权限和锁屏通知设置还决定请求能否在锁屏上看到。 [Android 网络回调](https://developer.android.com/reference/android/net/ConnectivityManager.NetworkCallback#onBlockedStatusChanged(android.net.Network,%20boolean)) · [通知权限](https://developer.android.com/develop/ui/views/notifications/notification-permission) · [锁屏显示](https://developer.android.com/develop/ui/views/notifications/build-notification#lockscreenNotification)
 - **调度和推送。** 应用以 Android 15 或更高版本为目标时，`dataSync` 和 `mediaProcessing` 前台服务各有每 24 小时累计 6 小时的后台时限。`dataSync` 还受到开机启动限制。WorkManager 适合可以延后的任务。FCM 高优先级消息适合有用户可见通知的及时事件，引入后需要另行评估基础设施、覆盖范围和系统限制。 [前台服务超时](https://developer.android.com/develop/background-work/services/fgs/timeout) · [Android 15 行为变化](https://developer.android.com/about/versions/15/behavior-changes-15#fgs-boot-completed) · [FCM 优先级](https://firebase.google.com/docs/cloud-messaging/android-message-priority)

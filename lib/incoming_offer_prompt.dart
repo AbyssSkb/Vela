@@ -157,11 +157,7 @@ class IncomingOfferPrompt {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '$contentName · $size',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                Text('$contentName · $size'),
                 if (updatesClipboard) ...[
                   const SizedBox(height: 8),
                   Text(t.incomingClipboardHint),

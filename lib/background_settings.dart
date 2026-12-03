@@ -8,7 +8,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'l10n/generated/app_localizations.dart';
 import 'notice.dart';
 import 'page_layout.dart';
-import 'settings_row_title.dart';
 
 enum IncomingAlertIssue {
   permission,
@@ -96,16 +95,6 @@ enum BackgroundReceiving {
   Future<Map<Object?, Object?>> readStatus() async =>
       await channel.invokeMapMethod<Object?, Object?>(statusMethod) ?? {};
 
-  String? recoverySettings(Map<Object?, Object?> status) {
-    if (this != androidService) return null;
-    return switch (status) {
-      {'restricted': true} => 'battery',
-      {'running': false} || {'nodeReady': false} => null,
-      {'batteryExempt': false} => 'battery_exemption',
-      _ => null,
-    };
-  }
-
   static bool _lowPowerStandbyRestricts(Map<Object?, Object?> status) =>
       status['lowPowerStandbyEnabled'] == true &&
       status['lowPowerStandbyExempt'] == false;
@@ -114,11 +103,10 @@ enum BackgroundReceiving {
       enabled == true &&
       switch (this) {
         androidService =>
-          recoverySettings(status) != null ||
+          status['restricted'] == true ||
               status['running'] == false ||
               status['nodeReady'] == false ||
-              status['networkBlocked'] == true ||
-              _lowPowerStandbyRestricts(status),
+              status['networkBlocked'] == true,
         macKeepAwake => status['active'] == false,
         desktopTray => status['trayAvailable'] == false,
       };
@@ -166,17 +154,12 @@ enum BackgroundReceiving {
                 status['nodeReady'] == true &&
                 status['networkBlocked'] == true =>
           t.backgroundNetworkBlocked,
-        (androidService, true) => switch (recoverySettings(status)) {
-          'battery' => t.backgroundCheckBattery,
-          'battery_exemption' => t.backgroundBatteryLimitsLockedReceiving,
-          _ => switch (status) {
-            {'running': false} ||
-            {'nodeReady': false} => t.backgroundServiceStopped,
-            _ when _lowPowerStandbyRestricts(status) =>
-              t.backgroundLowPowerStandbyRestricted,
-            {'running': true, 'nodeReady': true} => t.backgroundServiceReady,
-            _ => t.unknown,
-          },
+        (androidService, true) => switch (status) {
+          {'restricted': true} => t.backgroundCheckBattery,
+          {'running': false} ||
+          {'nodeReady': false} => t.backgroundServiceStopped,
+          {'running': true, 'nodeReady': true} => t.backgroundServiceReady,
+          _ => t.unknown,
         },
       };
 
@@ -368,30 +351,22 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
   @override
   Widget build(BuildContext context) {
     final t = AppLocalizations.of(context)!;
-    final colors = Theme.of(context).colorScheme;
     final manufacturer = (status['manufacturer'] as String? ?? '')
         .toLowerCase();
-    final isOplus = ['oneplus', 'oppo', 'realme'].contains(manufacturer);
+    final vendorHint = switch (manufacturer) {
+      'oneplus' || 'oppo' || 'realme' => t.backgroundColorOsHint,
+      'xiaomi' || 'redmi' || 'poco' => t.backgroundHyperOsHint,
+      'samsung' => t.backgroundGalaxyHint,
+      _ => null,
+    };
     final running = status['running'] as bool?;
     final nodeReady = status['nodeReady'] as bool?;
     final alert = setting.alertIssue(enabled, status, manual: !autoAccept);
-    final serviceTitle = switch ((running, nodeReady)) {
-      (true, true) => t.backgroundServiceReady,
-      (false, _) when enabled == false => t.backgroundStartHint,
-      (false, _) || (_, false) => t.backgroundServiceStopped,
-      _ => t.unknown,
-    };
-    final needsRetry =
-        enabled == true && (running == false || nodeReady == false);
-    final serviceLimit = switch (status) {
-      {'networkBlocked': true} => t.backgroundNetworkBlocked,
-      {'restricted': true} => t.backgroundBatteryHint,
-      _ when BackgroundReceiving._lowPowerStandbyRestricts(status) =>
-        t.backgroundLowPowerStandbyRestricted,
-      {'batteryExempt': false} => t.backgroundBatteryLimitsLockedReceiving,
-      _ => null,
-    };
     final restricted = status['restricted'] == true;
+    final needsRetry =
+        enabled == true &&
+        !restricted &&
+        (running == false || nodeReady == false);
     Widget recoveryButton(String label, VoidCallback? onPressed) => Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 8),
       child: Align(
@@ -400,6 +375,21 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
       ),
     );
     final exempt = status['batteryExempt'] as bool?;
+    final screenOffHint = BackgroundReceiving._lowPowerStandbyRestricts(status)
+        ? t.backgroundLowPowerStandbyRestricted
+        : exempt == false
+        ? t.backgroundBatteryLimitsLockedReceiving
+        : null;
+    final theme = Theme.of(context);
+    Widget batteryHint(String text) => Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 14),
+      child: Text(
+        text,
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
     return Scaffold(
       body: PageLayout(
         header: PageHeader(t.backgroundReceiving),
@@ -408,8 +398,15 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
           children: [
             PageStatus(
               icon: Icons.settings_input_antenna_rounded,
-              title: alert?.message(t) ?? serviceTitle,
-              detail: alert == null ? serviceLimit : serviceTitle,
+              title: setting.statusText(
+                t,
+                enabled,
+                status,
+                manual: !autoAccept,
+              ),
+              detail: alert != null && running == true && nodeReady == true
+                  ? t.backgroundServiceReady
+                  : null,
               attention:
                   (alert != null && alert != IncomingAlertIssue.muted) ||
                   setting.needsAttention(enabled, status),
@@ -439,41 +436,29 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
             const SizedBox(height: 12),
             PageGroup(
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   ListTile(
-                    leading: Icon(
-                      exempt == true
-                          ? Icons.check_circle_outline_rounded
-                          : Icons.info_outline_rounded,
-                      color: exempt == true
-                          ? colors.primary
-                          : colors.onSurfaceVariant,
-                    ),
-                    title: SettingsRowTitle(
-                      t.backgroundBattery,
-                      value: Text(switch (exempt) {
-                        true => t.backgroundBatteryExempt,
-                        false => t.backgroundBatteryOptimized,
-                        null => t.backgroundUnknown,
-                      }),
-                    ),
+                    leading: const Icon(Icons.bedtime_outlined),
+                    title: Text(t.backgroundBattery),
+                    subtitle: Text(switch (exempt) {
+                      true => t.backgroundBatteryExempt,
+                      false => t.backgroundBatteryOptimized,
+                      null => t.backgroundUnknown,
+                    }),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => _openSettings('battery_exemption'),
                   ),
-                  if (restricted || isOplus) ...[
+                  if (screenOffHint != null) batteryHint(screenOffHint),
+                  if (restricted) ...[
                     const Divider(height: 1, indent: 16, endIndent: 16),
                     ListTile(
-                      title: SettingsRowTitle(
-                        isOplus
-                            ? t.backgroundBatteryManagement
-                            : t.backgroundRestricted,
-                        value: restricted
-                            ? Text(t.backgroundBatteryRestricted)
-                            : null,
-                      ),
+                      title: Text(t.backgroundRestricted),
+                      subtitle: Text(t.backgroundBatteryRestricted),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () => _openSettings('battery'),
                     ),
+                    batteryHint(t.backgroundBatteryHint),
                   ],
                 ],
               ),
@@ -482,14 +467,27 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
             PageGroup(
               child: Column(
                 children: [
-                  if (!isOplus) ...[
-                    ListTile(
-                      title: Text(t.backgroundAutoStart),
-                      trailing: const Icon(Icons.open_in_new_rounded),
-                      onTap: () => _openSettings('autostart'),
-                    ),
+                  ListTile(
+                    leading: const Icon(Icons.restart_alt_rounded),
+                    title: Text(t.backgroundAfterRestart),
+                    subtitle: Text(t.backgroundRestartHint),
+                  ),
+                  if (vendorHint != null) ...[
                     const Divider(height: 1, indent: 16, endIndent: 16),
+                    ListTile(
+                      title: Text(
+                        manufacturer == 'samsung'
+                            ? t.backgroundGalaxySettings
+                            : t.backgroundOpenBatterySettings,
+                      ),
+                      subtitle: Text(vendorHint),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => _openSettings(
+                        manufacturer == 'samsung' ? 'galaxy_sleep' : 'battery',
+                      ),
+                    ),
                   ],
+                  const Divider(height: 1, indent: 16, endIndent: 16),
                   ListTile(
                     title: Text(t.backgroundVendorGuide),
                     trailing: const Icon(Icons.open_in_new_rounded),
