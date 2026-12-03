@@ -776,10 +776,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backgroundServiceStopped => 'Service not ready';
 
   @override
-  String get backgroundAllowRequests => 'Request notifications are off';
+  String get backgroundAllowRequests =>
+      'Request alerts off. Open Vela to accept.';
 
   @override
-  String get backgroundAppNotificationsOff => 'Vela notifications are off';
+  String get backgroundAppNotificationsOff =>
+      'Notifications off. Open Vela to accept.';
+
+  @override
+  String get backgroundAlertInvitation =>
+      'Get notified when a device sends you something.';
+
+  @override
+  String get backgroundEnableAlerts => 'Allow alerts';
+
+  @override
+  String get backgroundOpenAlertSettings => 'Open settings';
 
   @override
   String get backgroundOpenBatterySettings => 'Open app settings';

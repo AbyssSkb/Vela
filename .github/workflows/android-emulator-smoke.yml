@@ -8,6 +8,10 @@ on:
         description: Successful Installation packages or Release run containing android-x64
         type: string
         required: true
+      acceptance_sha:
+        description: Opt in to real-peer incoming-alert acceptance instead of lifecycle smoke (exact full dispatch/build SHA)
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -16,7 +20,7 @@ permissions:
 jobs:
   smoke:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: ${{ inputs.acceptance_sha && 45 || 20 }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -25,10 +29,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ inputs.run_id }}
+          ACCEPTANCE_SHA: ${{ inputs.acceptance_sha }}
         run: |
           [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
           run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID")
           jq -e '.conclusion == "success" and (.path == ".github/workflows/build.yml" or .path == ".github/workflows/release.yml")' <<< "$run"
+          if [[ -n "$ACCEPTANCE_SHA" ]]; then
+            [[ "$ACCEPTANCE_SHA" == "$GITHUB_SHA" ]]
+            jq -e --arg sha "$ACCEPTANCE_SHA" '.event == "workflow_dispatch" and .path == ".github/workflows/build.yml" and .head_sha == $sha' <<< "$run"
+          fi
           printf 'Source commit: `%s`\n\n' "$(jq -r .head_sha <<< "$run")" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
@@ -37,6 +46,16 @@ jobs:
           pattern: '*-android-x64'
           path: ${{ runner.temp }}/vela-android-smoke
           merge-multiple: true
+      - name: Build locked production Linux protocol peer
+        if: inputs.acceptance_sha != ''
+        env:
+          CARGO_INCREMENTAL: '0'
+          CARGO_PROFILE_DEV_DEBUG: '0'
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal
+          mkdir -p rust/examples
+          cp tool/release/android_receive_peer.rs rust/examples/
+          cargo +1.98.1 build --manifest-path rust/Cargo.toml --locked --example android_receive_peer
       - name: Install x86_64 emulator image
         run: |
           set -euo pipefail
@@ -65,7 +84,9 @@ jobs:
           avdmanager create avd --force --name vela-smoke --package 'system-images;android-35;google_apis;x86_64' <<< no
           avdmanager list avd
           emulator -list-avds | grep -Fx vela-smoke
-      - name: Run packaged lifecycle and process restart checks
+      - name: Run selected emulator checks
+        env:
+          ACCEPTANCE_SHA: ${{ inputs.acceptance_sha }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -99,9 +120,22 @@ jobs:
           for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
             adb shell settings put global "$setting" 0
           done
+          if [[ -n "$ACCEPTANCE_SHA" ]]; then
+            python3 tool/release/android_receive_acceptance.py "${packages[0]}" \
+              rust/target/debug/examples/android_receive_peer "$RUNNER_TEMP/receive-evidence"
+            printf '%s\n' 'Passed: real paired transfers after deny, allow, and automatic receive; verified downloaded bytes and incoming-channel recovery. See evidence for the three wake-lock observations.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           python3 tool/release/android_emulator_smoke.py "${packages[0]}"
           printf '%s\n' 'Passed: 20 foreground/background cycles (10 confirmed activity destructions), and 3 force-stop/start cycles with the same device identity.' >> "$GITHUB_STEP_SUMMARY"
       - name: Record scope
-        if: always()
+        if: always() && inputs.acceptance_sha == ''
         run: |
           printf '%s\n' 'This is an emulator test of the actual packaged APK. No physical device, peer transfer, pending receive crash, or signed update is implied.' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always() && inputs.acceptance_sha != ''
+        with:
+          name: receive-evidence-${{ github.sha }}
+          path: ${{ runner.temp }}/receive-evidence/
+          retention-days: 7
+          if-no-files-found: warn

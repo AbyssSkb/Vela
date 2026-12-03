@@ -209,12 +209,16 @@ void main() {
       const notificationBlocked = {
         'running': true,
         'nodeReady': true,
-        'notifications': false,
+        'requestNotifications': false,
         'batteryExempt': true,
       };
       expect(
         android.statusText(t, true, notificationBlocked),
-        'Service running',
+        t.backgroundAllowRequests,
+      );
+      expect(
+        android.statusText(t, true, notificationBlocked, manual: false),
+        t.backgroundServiceReady,
       );
       const networkBlocked = {...notificationBlocked, 'networkBlocked': true};
       expect(
@@ -230,6 +234,7 @@ void main() {
       );
       const lowPowerStandby = {
         ...notificationBlocked,
+        'requestNotifications': true,
         'lowPowerStandbyEnabled': true,
         'lowPowerStandbyExempt': false,
       };
@@ -323,6 +328,46 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets(
+    'a muted request channel opens that channel from background receiving',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({'background_receive_test': true});
+      var allowed = false;
+      final opened = <String>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'status') {
+          return {
+            'running': true,
+            'nodeReady': true,
+            'allNotifications': true,
+            'requestNotifications': allowed,
+          };
+        }
+        if (call.method == 'settings') {
+          opened.add((call.arguments as Map)['section'] as String);
+          allowed = true;
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await showPage(tester, () async {});
+      expect(
+        find.text('Request alerts off. Open Vela to accept.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(TextButton, 'Open settings'));
+      await tester.pumpAndSettle();
+      expect(opened, ['notification_requests']);
+      expect(
+        find.text('Request alerts off. Open Vela to accept.'),
+        findsNothing,
+      );
+      expect(find.text('Service running'), findsOneWidget);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
   Future<void> showDesktopSettings(
     WidgetTester tester,
     Future<void> Function() onChanged,
@@ -370,8 +415,8 @@ void main() {
             return {
               'running': !restricted,
               'nodeReady': !restricted,
-              'allNotifications': false,
-              'notifications': false,
+              'allNotifications': true,
+              'requestNotifications': true,
               'batteryExempt': exempt,
               'restricted': restricted,
               'manufacturer': manufacturer,

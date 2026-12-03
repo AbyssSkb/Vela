@@ -720,10 +720,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backgroundServiceStopped => '接收服务未就绪';
 
   @override
-  String get backgroundAllowRequests => '接收请求通知已关闭';
+  String get backgroundAllowRequests => '来件提醒已关闭，请打开 Vela 确认来件';
 
   @override
-  String get backgroundAppNotificationsOff => 'Vela 通知已关闭';
+  String get backgroundAppNotificationsOff => '系统通知已关闭，请打开 Vela 确认来件';
+
+  @override
+  String get backgroundAlertInvitation => '有设备发来内容时，通过通知提醒你';
+
+  @override
+  String get backgroundEnableAlerts => '允许提醒';
+
+  @override
+  String get backgroundOpenAlertSettings => '打开设置';
 
   @override
   String get backgroundOpenBatterySettings => '打开应用设置';

@@ -243,6 +243,10 @@ class _SettingsPageState extends State<SettingsPage>
     bool systemAllowed,
     String systemSection,
   ) => _changeSystemSetting(() async {
+    if (category == 'showRequests' && enabled) {
+      await IncomingAlertIssue.enable(backgroundStatus);
+      return;
+    }
     await BackgroundReceiving.channel.invokeMethod<void>(
       'setNotificationPreference',
       {'category': category, 'enabled': enabled},
@@ -582,6 +586,7 @@ class _SettingsPageState extends State<SettingsPage>
                     t,
                     backgroundEnabled,
                     backgroundStatus,
+                    manual: !autoAccept,
                   ),
                 )
               else

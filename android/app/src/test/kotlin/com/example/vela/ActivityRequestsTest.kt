@@ -30,27 +30,50 @@ class ActivityRequestsTest {
         val directory = Reply()
         val save = Reply()
         val export = Reply()
+        val notifications = Reply()
         val snapshot = File(temporary.newFolder(), "export.txt").apply { writeText("copy") }
         requests.pendingMedia = media
         requests.pendingFolderPick = folder
         requests.pendingDirectory = directory
         requests.pendingSave = listOf("received.txt") to save
         requests.pendingExport = snapshot to export
+        requests.beginNotifications(notifications)
 
         requests.finishHost()
         requests.finishHost()
+        requests.finishNotifications(true)
 
         assertEquals(listOf(emptyList<String>()), media.replies)
         assertEquals(listOf(null), folder.replies)
         assertEquals(listOf(false), directory.replies)
         assertEquals(listOf("cancelled"), save.replies)
         assertEquals(listOf(false), export.replies)
+        assertEquals(listOf(false), notifications.replies)
         assertFalse(snapshot.parentFile!!.exists())
         assertNull(requests.takeMedia())
         assertNull(requests.takeFolderPick())
         assertNull(requests.takeDirectory())
         assertNull(requests.takeSave())
         assertNull(requests.takeExport())
+    }
+
+    @Test
+    fun repeatedNotificationTapSharesOneDialogAndBothReceiveItsDecision() {
+        val requests = ActivityRequests()
+        for (granted in listOf(false, true)) {
+            val first = Reply()
+            val repeat = Reply()
+            assertTrue(requests.beginNotifications(first))
+            assertFalse(requests.beginNotifications(repeat))
+            assertTrue(first.replies.isEmpty())
+            assertTrue(repeat.replies.isEmpty())
+
+            requests.finishNotifications(granted)
+            requests.finishHost()
+
+            assertEquals(listOf(granted), first.replies)
+            assertEquals(listOf(granted), repeat.replies)
+        }
     }
 
     @Test

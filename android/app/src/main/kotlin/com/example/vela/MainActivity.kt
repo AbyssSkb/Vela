@@ -24,6 +24,8 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.UUID
 
+private const val REQUEST_POST_NOTIFICATIONS = 7107
+
 class MainActivity : FlutterActivity() {
     private val requests get() = app.activityRequests
     private val app get() = application as VelaApplication
@@ -131,12 +133,38 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    internal fun requestNotifications(result: MethodChannel.Result) {
+        if (!requests.beginNotifications(result)) return
+        val granted = NotificationChannels.permissionGranted(this)
+        if (!NotificationChannels.canRequestPermission(this, granted) ||
+            !hasWindowFocus() || isFinishing
+        ) {
+            requests.finishNotifications(granted)
+            return
+        }
+        try {
+            requestPermissions(
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                REQUEST_POST_NOTIFICATIONS,
+            )
+        } catch (e: RuntimeException) {
+            android.util.Log.w("Vela", "Could not request notification permission", e)
+            requests.finishNotifications(false)
+            return
+        }
+        NotificationChannels.markPermissionRequested(this)
+    }
+
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_POST_NOTIFICATIONS) {
+            requests.finishNotifications(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+            return
+        }
         if (requestCode == 7104) {
             val (paths, result) = requests.takeSave() ?: return
             if (
@@ -249,7 +277,8 @@ class MainActivity : FlutterActivity() {
                 else ->
                     listOf(
                         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
+                        appSettings,
                     )
             }
         var failure: Exception? = null
