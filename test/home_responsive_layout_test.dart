@@ -81,15 +81,13 @@ void main() {
         );
         expect(find.text('Allow alerts'), findsOneWidget);
         await tester.tap(action);
-        await tester.pumpAndSettle();
+        final denied = find.text('Notifications off. Open Vela to accept.');
+        await waitForHome(tester, () => denied.evaluate().isNotEmpty);
         expect(asked, isTrue);
         expect(opened, isEmpty);
-        expect(
-          find.text('Notifications off. Open Vela to accept.'),
-          findsOneWidget,
-        );
+        expect(denied, findsOneWidget);
         await tester.tap(action);
-        await tester.pumpAndSettle();
+        await waitForHome(tester, () => opened.isNotEmpty);
         expect(opened, ['notification_app']);
         expect(action, findsOneWidget);
         permission = true;
@@ -97,8 +95,7 @@ void main() {
         tester.binding.handleAppLifecycleStateChanged(
           AppLifecycleState.resumed,
         );
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 350));
+        await waitForHome(tester, () => availability.evaluate().isEmpty);
         expect(availability, findsNothing);
         expect(tester.getTopLeft(peer).dy, before.dy);
       },
