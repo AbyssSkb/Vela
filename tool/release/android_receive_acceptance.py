@@ -151,6 +151,7 @@ def paired(apk, exe, evidence, scenario):
         finally:
             process.kill()
     require('Success' in adb('uninstall', PACKAGE), 'Clean uninstall failed')
+    print(f'{scenario}: fixture process stopped and APK uninstalled', flush=True)
 
 
 def choose_permission(evidence, grant):
