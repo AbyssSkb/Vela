@@ -233,7 +233,8 @@ void main() {
         t.backgroundServiceStopped,
       );
       const lowPowerStandby = {
-        ...notificationBlocked,
+        'running': true,
+        'nodeReady': true,
         'requestNotifications': true,
         'lowPowerStandbyEnabled': true,
         'lowPowerStandbyExempt': false,

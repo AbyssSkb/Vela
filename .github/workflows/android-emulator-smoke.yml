@@ -9,7 +9,7 @@ on:
         type: string
         required: true
       acceptance_sha:
-        description: Opt in to real-peer incoming-alert acceptance instead of lifecycle smoke (exact full dispatch/build SHA)
+        description: Real-peer receive acceptance against this full APK build SHA (harness-only revisions may reuse it)
         type: string
         required: false
 
@@ -24,6 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          fetch-depth: ${{ inputs.acceptance_sha && '0' || '1' }}
           persist-credentials: false
       - name: Verify source build
         env:
@@ -35,8 +36,18 @@ jobs:
           run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID")
           jq -e '.conclusion == "success" and (.path == ".github/workflows/build.yml" or .path == ".github/workflows/release.yml")' <<< "$run"
           if [[ -n "$ACCEPTANCE_SHA" ]]; then
-            [[ "$ACCEPTANCE_SHA" == "$GITHUB_SHA" ]]
+            [[ "$ACCEPTANCE_SHA" =~ ^[0-9a-f]{40}$ ]]
             jq -e --arg sha "$ACCEPTANCE_SHA" '.event == "workflow_dispatch" and .path == ".github/workflows/build.yml" and .head_sha == $sha' <<< "$run"
+            git merge-base --is-ancestor "$ACCEPTANCE_SHA" "$GITHUB_SHA"
+            # A driver or Flutter unit-test fix does not change the APK. Any
+            # other difference, including build rules and dependency locks,
+            # requires a new exact Android build.
+            git diff --exit-code "$ACCEPTANCE_SHA" "$GITHUB_SHA" -- . \
+              ':(top,exclude,glob)test/**' \
+              ':(top,exclude).github/workflows/android-emulator-smoke.yml' \
+              ':(top,exclude)tool/release/android_receive_acceptance.py' \
+              ':(top,exclude)tool/release/android_receive_peer.rs'
+            printf 'Acceptance driver: `%s`\n\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
           fi
           printf 'Source commit: `%s`\n\n' "$(jq -r .head_sha <<< "$run")" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7

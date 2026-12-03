@@ -17,97 +17,93 @@ import 'support/home_environment.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets(
-    'home overlays background problems without moving devices',
-    (tester) async {
-      await withHomeTestEnvironment(
-        tester,
-        devices: PeerState(peers: {fakes.peerId: 'Phone'}),
-        api: fakes.FakeRustApi(fakes.FakeNode()),
-        run: (_) async {
-          tester.view.physicalSize = const Size(390, 480);
-          SharedPreferences.setMockInitialValues({
-            'background_receive_test': true,
-          });
-          var permission = false;
-          var asked = false;
-          final opened = <String>[];
-          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-            const MethodChannel('vela/background'),
-            (call) async {
-              if (call.method == 'status') {
-                return {
-                  'running': true,
-                  'nodeReady': true,
-                  'allNotifications': permission,
-                  'canRequestNotifications': !asked,
-                  'requestNotifications': permission,
-                };
-              }
-              if (call.method == 'requestNotifications') {
-                expect(asked, isFalse);
-                asked = true;
-                return false;
-              }
-              if (call.method == 'settings') {
-                opened.add((call.arguments as Map)['section'] as String);
-              }
-              return null;
-            },
-          );
-          await tester.pumpWidget(
-            const VelaApp(
-              profile: 'test',
-              initialLanguage: 'en',
-              initialAppearance: 'light',
-              initialDiagnosticsEnabled: false,
-            ),
-          );
-          final availability = find.byKey(
-            const ValueKey('local-background-availability'),
-          );
-          await waitForHome(tester, () => availability.evaluate().isNotEmpty);
-          expect(availability.hitTestable(), findsOneWidget);
-          final peer = find.byKey(const ValueKey('peer-${fakes.peerId}'));
-          final before = tester.getTopLeft(peer);
-          final notice = find.ancestor(
-            of: availability,
-            matching: find.byKey(const ValueKey('activity-notice')),
-          );
-          expect(tester.getBottomLeft(notice).dy, 480);
-          expect(asked, isFalse);
-          final action = find.byKey(
-            const ValueKey('incoming-notification-action'),
-          );
-          expect(find.text('Allow alerts'), findsOneWidget);
-          await tester.tap(action);
-          await tester.pumpAndSettle();
-          expect(asked, isTrue);
-          expect(opened, isEmpty);
-          expect(
-            find.text('Notifications off. Open Vela to accept.'),
-            findsOneWidget,
-          );
-          await tester.tap(action);
-          await tester.pumpAndSettle();
-          expect(opened, ['notification_app']);
-          expect(action, findsOneWidget);
-          permission = true;
-          tester.binding.handleAppLifecycleStateChanged(
-            AppLifecycleState.paused,
-          );
-          tester.binding.handleAppLifecycleStateChanged(
-            AppLifecycleState.resumed,
-          );
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 350));
-          expect(availability, findsNothing);
-          expect(tester.getTopLeft(peer).dy, before.dy);
-        },
-      );
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
-  );
+  testWidgets('home overlays background problems without moving devices', (
+    tester,
+  ) async {
+    await withHomeTestEnvironment(
+      tester,
+      devices: PeerState(peers: {fakes.peerId: 'Phone'}),
+      api: fakes.FakeRustApi(fakes.FakeNode()),
+      run: (_) async {
+        tester.view.physicalSize = const Size(390, 480);
+        SharedPreferences.setMockInitialValues({
+          'background_receive_test': true,
+        });
+        var permission = false;
+        var asked = false;
+        final opened = <String>[];
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('vela/background'),
+          (call) async {
+            if (call.method == 'status') {
+              return {
+                'running': true,
+                'nodeReady': true,
+                'allNotifications': permission,
+                'canRequestNotifications': !asked,
+                'requestNotifications': permission,
+              };
+            }
+            if (call.method == 'requestNotifications') {
+              expect(asked, isFalse);
+              asked = true;
+              return false;
+            }
+            if (call.method == 'settings') {
+              opened.add((call.arguments as Map)['section'] as String);
+            }
+            return null;
+          },
+        );
+        await tester.pumpWidget(
+          const VelaApp(
+            profile: 'test',
+            initialLanguage: 'en',
+            initialAppearance: 'light',
+            initialDiagnosticsEnabled: false,
+          ),
+        );
+        final availability = find.byKey(
+          const ValueKey('local-background-availability'),
+        );
+        await waitForHome(tester, () => availability.evaluate().isNotEmpty);
+        expect(availability.hitTestable(), findsOneWidget);
+        final peer = find.byKey(const ValueKey('peer-${fakes.peerId}'));
+        final before = tester.getTopLeft(peer);
+        final notice = find.ancestor(
+          of: availability,
+          matching: find.byKey(const ValueKey('activity-notice')),
+        );
+        expect(tester.getBottomLeft(notice).dy, 480);
+        expect(asked, isFalse);
+        final action = find.byKey(
+          const ValueKey('incoming-notification-action'),
+        );
+        expect(find.text('Allow alerts'), findsOneWidget);
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+        expect(asked, isTrue);
+        expect(opened, isEmpty);
+        expect(
+          find.text('Notifications off. Open Vela to accept.'),
+          findsOneWidget,
+        );
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+        expect(opened, ['notification_app']);
+        expect(action, findsOneWidget);
+        permission = true;
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(availability, findsNothing);
+        expect(tester.getTopLeft(peer).dy, before.dy);
+      },
+    );
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets(
     'tray menu follows the resolved app language',
