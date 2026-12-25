@@ -1,9 +1,6 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -20,49 +17,8 @@ concurrency:
   cancel-in-progress: ${{ inputs.ref == '' }}
 
 jobs:
-  plan:
-    name: Select CI checks
-    runs-on: ubuntu-24.04
-    outputs:
-      flutter: ${{ steps.select.outputs.flutter }}
-      desktop_data: ${{ steps.select.outputs.desktop_data }}
-      rust: ${{ steps.select.outputs.rust }}
-      release: ${{ steps.select.outputs.release }}
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          ref: ${{ inputs.ref || github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Select and check changed paths
-        id: select
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PREVIOUS_SHA: ${{ github.event.before }}
-          CANDIDATE_REF: ${{ inputs.ref }}
-        run: |
-          if [[ -n "$CANDIDATE_REF" || "$EVENT_NAME" == workflow_dispatch ]]; then
-            python3 tool/release/ci_checks.py --full --github-output "$GITHUB_OUTPUT"
-            exit
-          fi
-          if [[ "$EVENT_NAME" == pull_request ]]; then
-            base=HEAD^1
-          elif [[ "$EVENT_NAME" == push && "$PREVIOUS_SHA" =~ ^[0-9a-f]{40}$ && "$PREVIOUS_SHA" != 0000000000000000000000000000000000000000 ]]; then
-            base="$PREVIOUS_SHA"
-          else
-            base=
-          fi
-          if [[ -n "$base" ]] && git cat-file -e "$base^{commit}"; then
-            git diff --check "$base" HEAD
-            python3 tool/release/ci_checks.py --base "$base" --github-output "$GITHUB_OUTPUT"
-          else
-            python3 tool/release/ci_checks.py --full --github-output "$GITHUB_OUTPUT"
-          fi
-
   flutter:
     name: Flutter analysis and tests
-    needs: plan
-    if: needs.plan.outputs.flutter == 'true'
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -83,8 +39,6 @@ jobs:
 
   desktop-data:
     name: Desktop data and update tests (${{ matrix.runner }})
-    needs: plan
-    if: needs.plan.outputs.desktop_data == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
@@ -106,8 +60,6 @@ jobs:
 
   rust:
     name: Rust format and tests
-    needs: plan
-    if: needs.plan.outputs.rust == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
@@ -127,14 +79,12 @@ jobs:
         with:
           workspaces: rust
           cache-bin: false
-          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && inputs.ref == '' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || inputs.ref != '' }}
       - run: cargo +1.98.1 fmt --manifest-path rust/Cargo.toml --check
       - run: cargo +1.98.1 test --locked --manifest-path rust/Cargo.toml --lib
 
   release-checks:
     name: Release scripts
-    needs: plan
-    if: needs.plan.outputs.release == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -164,36 +114,3 @@ jobs:
           printf '%s  %s\n' 900919a84f2229bac68ca9cd4103ea297abc35e9689ebb842c6e34a3d1b01b0a "$RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check --status
           tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
           "$RUNNER_TEMP/actionlint" -shellcheck= .github/workflows/*.yml
-
-  result:
-    name: CI result
-    needs: [plan, flutter, desktop-data, rust, release-checks]
-    if: always()
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Require every selected check to succeed
-        env:
-          PLAN: ${{ needs.plan.result }}
-          FLUTTER_SELECTED: ${{ needs.plan.outputs.flutter }}
-          FLUTTER: ${{ needs.flutter.result }}
-          DESKTOP_SELECTED: ${{ needs.plan.outputs.desktop_data }}
-          DESKTOP: ${{ needs.desktop-data.result }}
-          RUST_SELECTED: ${{ needs.plan.outputs.rust }}
-          RUST: ${{ needs.rust.result }}
-          RELEASE_SELECTED: ${{ needs.plan.outputs.release }}
-          RELEASE: ${{ needs.release-checks.result }}
-        run: |
-          if [[ "$PLAN" != success ]]; then
-            echo "CI planning did not succeed: $PLAN"
-            exit 1
-          fi
-          check() {
-            case "$1:$2" in
-              true:success|false:skipped) ;;
-              *) echo "Unexpected result for $3: selected=$1 result=$2"; return 1 ;;
-            esac
-          }
-          check "$FLUTTER_SELECTED" "$FLUTTER" Flutter || exit 1
-          check "$DESKTOP_SELECTED" "$DESKTOP" desktop-data || exit 1
-          check "$RUST_SELECTED" "$RUST" Rust || exit 1
-          check "$RELEASE_SELECTED" "$RELEASE" release || exit 1

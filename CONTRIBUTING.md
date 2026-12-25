@@ -69,9 +69,11 @@ python3 -m unittest discover -s tool/release -p 'test_*.py'
 python3 -m unittest discover -s packaging/linux -p 'test_*.py'
 ```
 
-Use GitHub for full Flutter analysis, Flutter and Rust tests, and installation packages. Flutter tests use mock Rust and platform interfaces. For changes to system sharing, sleep, background receiving, updates, or networking, include the actual device checks you ran and their results. The two-instance debug drivers in `test_driver/` can change the system clipboard. [CI](https://github.com/AbyssSkb/Vela/actions/workflows/ci.yml) · [Installation packages](https://github.com/AbyssSkb/Vela/actions/workflows/build.yml) · [External relay tests](.github/workflows/relay-tests.yml)
+Run `flutter analyze --no-pub` and focused tests locally after setup, for example `flutter test --no-pub test/background_settings_test.dart`. Widget tests use mock Rust and platform interfaces; they do not require an emulator. For Rust changes with a configured local toolchain, use `cargo test --locked --manifest-path rust/Cargo.toml --lib FILTER` (this may compile dependencies).
 
-PR and main CI select checks according to the changed paths; a manual CI run executes the full test matrix. PRs also validate affected native platforms. Ordinary Dart/Rust changes do not build installers; for a device preview, run the installation packages workflow manually and select the needed platform and architecture. Packaging changes validate the affected package targets. [Workflow selection](docs/releasing.md#workflows)
+For Android integration, use `flutter emulators`, `flutter emulators --launch EMULATOR_ID`, then `flutter devices` and `flutter run -d DEVICE_ID`. Reuse the debug session with `r` for hot reload. Record actual device checks for sharing, sleep, background receiving, updates and networking. An emulator cannot establish real battery drain or OEM sleep behavior. Two-instance drivers in `test_driver/` can change the system clipboard.
+
+PRs check whitespace, release and packaging scripts, and iOS metadata only. Merging to main does not repeat CI. Only release candidates automatically run the full matrix, iPad startup and signed builds. Manual checks and previews remain available on request. [Workflows](docs/releasing.md#workflows)
 
 ## Release changes
 

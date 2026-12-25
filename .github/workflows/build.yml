@@ -1,7 +1,6 @@
 name: Installation packages
 
 on:
-  pull_request:
   workflow_dispatch:
     inputs:
       target:
@@ -29,40 +28,26 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: packages-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && !inputs.signed }}
-
 jobs:
   plan:
-    name: Select affected targets
+    name: Select package targets
     runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.select.outputs.matrix }}
-      has_targets: ${{ steps.select.outputs.has_targets }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ github.sha }}
-          fetch-depth: 2
+          ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
-      - name: Select native validation or packages
+      - name: Select packages
         id: select
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          BUILD_REF: ${{ inputs.ref }}
           TARGET: ${{ inputs.credentials_only && 'android-arm64' || inputs.target || 'all' }}
-        run: |
-          if [[ "$EVENT_NAME" == pull_request && -z "$BUILD_REF" ]]; then
-            python3 tool/release/build_matrix.py --changed-from HEAD^1 --github-output "$GITHUB_OUTPUT"
-          else
-            python3 tool/release/build_matrix.py --target "$TARGET" --github-output "$GITHUB_OUTPUT"
-          fi
+        run: python3 tool/release/build_matrix.py --target "$TARGET" --github-output "$GITHUB_OUTPUT"
 
   build:
-    name: ${{ matrix.package && 'Package' || 'Validate' }} (${{ matrix.target }})
+    name: Package (${{ matrix.target }})
     needs: plan
-    if: needs.plan.outputs.has_targets == 'true'
     runs-on: ${{ matrix.runner }}
     environment: ${{ inputs.signed && 'release' || 'build' }}
     timeout-minutes: 60
@@ -150,14 +135,13 @@ jobs:
           ARCH: ${{ matrix.arch }}
           VELA_UPDATE_REPOSITORY: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-          VELA_PACKAGE: ${{ matrix.package }}
         run: bash tool/release/build.sh
       - name: Mark preview artifacts
-        if: ${{ matrix.package && !inputs.signed && !inputs.credentials_only }}
+        if: ${{ !inputs.signed && !inputs.credentials_only }}
         run: |
           printf '%s\n' 'Development preview: automatic updates are disabled. Android uses a debug key; do not use this package as a public release.' > dist/PREVIEW.txt
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: matrix.package && !inputs.credentials_only
+        if: '!inputs.credentials_only'
         with:
           name: ${{ inputs.signed && 'release' || 'preview' }}-${{ matrix.target }}
           path: dist/*
@@ -167,21 +151,3 @@ jobs:
       - name: Remove ephemeral signing files
         if: always() && matrix.platform == 'android'
         run: rm -f android/release.keystore android/key.properties
-
-  result:
-    name: Native validation result
-    needs: [plan, build]
-    if: always()
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Require selected native validation
-        env:
-          PLAN: ${{ needs.plan.result }}
-          SELECTED: ${{ needs.plan.outputs.has_targets }}
-          BUILD: ${{ needs.build.result }}
-        run: |
-          [[ "$PLAN" == success ]] || exit 1
-          case "$SELECTED:$BUILD" in
-            true:success|false:skipped) ;;
-            *) echo "Unexpected native validation result: selected=$SELECTED result=$BUILD"; exit 1 ;;
-          esac

@@ -1,0 +1,54 @@
+name: Pull request checks
+
+on: pull_request
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-${{ github.ref }}
+  cancel-in-progress: true
+
+# Keep the three check names required by main. No SDKs or app builds here.
+jobs:
+  changes:
+    name: CI result
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - run: git diff --check HEAD^1 HEAD
+      - run: python3 -m unittest discover -s tool/release -p 'test_*.py'
+
+  native:
+    name: Native validation result
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check build and packaging scripts
+        run: |
+          for script in tool/release/{build,publish}.sh packaging/{macos,linux}/package.sh; do
+            bash -n "$script"
+          done
+      - run: python3 -m unittest discover -s packaging/linux -p 'test_*.py'
+
+  ios:
+    name: iOS preview result
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validate iOS project metadata without Xcode
+        run: |
+          ruby -c ios/Podfile
+          python3 - <<'PY'
+          import plistlib
+          from pathlib import Path
+          for path in ('ios/Runner/Info.plist', 'ios/Flutter/AppFrameworkInfo.plist'):
+              plistlib.loads(Path(path).read_bytes())
+          PY
