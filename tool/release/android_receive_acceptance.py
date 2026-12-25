@@ -154,8 +154,9 @@ def paired(apk, exe, evidence, scenario):
         observe_lock(evidence, 'wake_lock_locked_no_peer', False)
         wake_screen()
         launch()
-    with subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, bufsize=0) as process:
+    with tempfile.TemporaryDirectory() as delivery, subprocess.Popen(
+            [exe, delivery], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, bufsize=0) as process:
         peer = Peer(process)
         try:
             peer.event('online')
@@ -188,7 +189,7 @@ def choose_permission(evidence, grant):
         require(not permission(), 'Permission unexpectedly granted')
 
 
-def begin_file(peer, work, name, size):
+def begin_file(peer, work, name, size, *, queue=False):
     path = work / (name + '.bin')
     block = hashlib.shake_256(name.encode()).digest(64 * 1024)
     with path.open('wb') as stream:
@@ -196,7 +197,7 @@ def begin_file(peer, work, name, size):
             stream.write(block)
     remote = '/sdcard/Download/' + path.name
     require(adb('shell', 'ls', remote, check=False) != remote, 'Stale destination file')
-    peer.command(path)
+    peer.command(f'queue:{path}' if queue else path)
     return path, remote
 
 
@@ -351,6 +352,19 @@ def denied_case(peer, work, evidence):
     peer.command('wait-until-reachable')
     peer.event('reachable')
     verify_file(peer, begin_file(peer, work, 'automatic-after-reattach', 64 * 1024), evidence)
+
+    adb('shell', 'am', 'force-stop', PACKAGE)
+    wait_for(lambda: not adb('shell', 'pidof', PACKAGE, check=False), 'offline receiver')
+    path, remote = begin_file(peer, work, 'offline-delivery', 2 * 1024 * 1024, queue=True)
+    peer.event('queued')
+    require(adb('shell', 'ls', remote, check=False) != remote, 'Published file while offline')
+    # Keep the expected bytes for the hash check but remove the original path.
+    moved = path.rename(path.with_suffix('.original'))
+    resume()
+    verify_file(peer, (moved, remote), evidence)
+    names = adb('shell', 'ls', '-1', '/sdcard/Download').splitlines()
+    require([n for n in names if n.startswith(path.stem)] == [path.name], 'Duplicate offline delivery')
+    evidence.fact('queued_once_delivered_after_restart_without_source', True)
 
 
 def channel_settings():

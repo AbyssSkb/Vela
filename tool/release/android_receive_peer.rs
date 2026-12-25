@@ -1,6 +1,6 @@
 // Compiled as an example of the checked-out Rust crate, using its lockfile.
 // stdin/stdout is a private pipe to the driver; no device codes in logs.
-use anyhow::{Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use rust_lib_vela::api::node::{generate_secret, start_node};
 use std::io::{self, BufRead};
 use std::time::Duration;
@@ -8,6 +8,8 @@ use std::time::Duration;
 #[tokio::main]
 async fn main() -> Result<()> {
     let node = start_node(generate_secret()).await?;
+    node.configure_delivery(std::env::args().nth(1).context("no delivery directory")?)
+        .await?;
     let name = "Desktop fixture".to_owned();
     let kind = "desktop".to_owned();
     node.set_device_info(name.clone(), kind.clone()).await?;
@@ -36,6 +38,38 @@ async fn main() -> Result<()> {
             continue;
         }
         let job = node.new_transfer_job()?;
+        if let Some(source) = path.strip_prefix("queue:") {
+            // This is the fixture's only durable submission. Subsequent attempts
+            // must come from the production worker, not another driver command.
+            ensure!(
+                !job.submit(id.clone(), vec![source.to_owned()], "file".into())
+                    .await?,
+                "delivery completed while Android was stopped"
+            );
+            let queued = node.wait_outbox(0).await?;
+            let [entry] = queued.entries.as_slice() else {
+                bail!("expected one queued transfer")
+            };
+            ensure!(entry.status == "waiting" && entry.peer_id == id);
+            println!("queued");
+            let mut revision = queued.revision;
+            loop {
+                let snapshot = node.wait_outbox(revision).await?;
+                revision = snapshot.revision;
+                let [current] = snapshot.entries.as_slice() else {
+                    bail!("queued transfer disappeared or duplicated")
+                };
+                ensure!(current.id == entry.id);
+                match current.status.as_str() {
+                    "waiting" | "sending" => continue,
+                    "delivered" => break,
+                    _ => bail!("queued transfer did not receive a receipt"),
+                }
+            }
+            println!("sent");
+            continue;
+        }
+        // Keep the direct v3 path covered independently of durable delivery.
         let send = job.send_file(id.clone(), path, "file".into());
         tokio::pin!(send);
         let mut observed = false;

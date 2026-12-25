@@ -82,8 +82,10 @@ jobs:
           ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
           test -d "$ndk"
           tools="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          export CC_x86_64_linux_android="$tools/x86_64-linux-android24-clang"
-          export CXX_x86_64_linux_android="$tools/x86_64-linux-android24-clang++"
+          # Only the standalone FsStore probe needs bionic's syncfs (API 28).
+          # The installed Vela APK keeps Flutter's API 24 minimum.
+          export CC_x86_64_linux_android="$tools/x86_64-linux-android28-clang"
+          export CXX_x86_64_linux_android="$tools/x86_64-linux-android28-clang++"
           export AR_x86_64_linux_android="$tools/llvm-ar"
           export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$CC_x86_64_linux_android"
           cargo +1.98.1 build --manifest-path rust/Cargo.toml --locked --target x86_64-linux-android \
@@ -168,7 +170,7 @@ jobs:
           if [[ -n "$ACCEPTANCE_SHA" ]]; then
             timeout --kill-after=5s 12m python3 -u tool/release/android_receive_acceptance.py "${packages[0]}" \
               rust/target/debug/examples/android_receive_peer "$RUNNER_TEMP/receive-evidence"
-            printf '%s\n' 'Passed: denied and allowed requests, automatic receipt after first unlock without opening Vela, saved-file hashes, and single-channel recovery. Evidence includes the default battery settings screen and receiving wake locks while idle, locked, transferring and after saving.' >> "$GITHUB_STEP_SUMMARY"
+            printf '%s\n' 'Passed: denied and allowed requests, native standby and automatic receipt after first unlock, offline delivery after restart without the original source, saved-file hashes, and single-channel recovery. Evidence includes the default battery settings screen and receiving wake locks while idle, locked, transferring and after saving.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           python3 tool/release/android_emulator_smoke.py "${packages[0]}"
