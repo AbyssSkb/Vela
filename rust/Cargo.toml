@@ -8,11 +8,19 @@ publish = false
 [lib]
 crate-type = ["cdylib", "staticlib", "rlib"]
 
+[features]
+transport-probe = ["dep:iroh-blobs"]
+
+[[example]]
+name = "transport_probe"
+required-features = ["transport-probe"]
+
 [dependencies]
 flutter_rust_bridge = "=2.13.0"
 log = "0.4"
 rand = "0.10"
-iroh = "1.4.2"
+iroh = "1.7.0"
+iroh-blobs = { version = "0.105.0", default-features = false, features = ["fs-store"], optional = true }
 n0-future = "0.3.2"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "io-util", "fs", "time", "macros", "net"] }
 anyhow = "1"
