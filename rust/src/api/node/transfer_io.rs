@@ -34,7 +34,8 @@ pub(super) async fn send_file_contents_and_checksum(
         }
         // Rechecking a large local prefix can outlast the transport timeout.
         // Preserve the in-flight write as long as the peer is making progress.
-        let mut write = std::pin::pin!(send.write_all(&buf[..n]));
+        let write = send.write_all(&buf[..n]);
+        tokio::pin!(write);
         let mut previous = job.progress.lock().unwrap().0;
         loop {
             match tokio::time::timeout(TRANSFER_STALL_TIMEOUT, &mut write).await {

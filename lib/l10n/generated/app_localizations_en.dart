@@ -1058,6 +1058,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appUpdateFailed => 'Could not update.';
 
   @override
+  String get lanDiscovery => 'Local network discovery';
+
+  @override
+  String get lanDiscoveryHint =>
+      'To connect without internet, open Vela or refresh the list on both devices within 30 seconds. During a search, others on this network can see your device ID and local addresses. Transfers still require pairing.';
+
+  @override
+  String get lanDiscoveryEnable => 'Enable discovery';
+
+  @override
   String get relaySettings => 'Relay servers';
 
   @override

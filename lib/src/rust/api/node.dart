@@ -130,6 +130,8 @@ abstract class VelaNode implements RustOpaqueInterface {
 
   int diagnosticsTotalRelayCount();
 
+  Future<void> discoverLan();
+
   Future<void> dismissDelivery({required String id});
 
   /// Leave isolation and cancel the request, on success or failure.
@@ -156,6 +158,8 @@ abstract class VelaNode implements RustOpaqueInterface {
     required String name,
     required String deviceType,
   });
+
+  Future<void> setLanDiscovery({required bool enabled});
 
   Future<void> setPresenceMonitoring({required bool enabled});
 

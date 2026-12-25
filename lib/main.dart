@@ -3472,6 +3472,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         systemDeviceName: systemDeviceName,
         changeSetting: widget.changeSetting,
         relaySettings: _showRelaySettings,
+        lanDiscovery: runtime.lanDiscovery,
+        changeLanDiscovery: Platform.isAndroid || Platform.isMacOS
+            ? runtime.setLanDiscovery
+            : null,
         diagnostics: _showDiagnostics,
         openGuide: _openTroubleshootingGuide,
         backgroundChanged: _backgroundPresenceChanged,
@@ -3763,6 +3767,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   void _showMyDeviceDialog() {
     if (_deviceCodeRoute?.isActive == true) return;
+    if (runtime.lanDiscovery) unawaited(node!.discoverLan());
     final id = node!.id();
     final navigator = Navigator.of(context, rootNavigator: true);
     String? copyStatus;

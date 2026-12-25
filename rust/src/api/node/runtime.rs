@@ -310,6 +310,7 @@ pub(super) fn start_node_with_endpoint(
         }
     });
     VelaNode {
+        lan: super::lan::Discovery::new(&endpoint, &trust, &delivery),
         delivery,
         power,
         presence,

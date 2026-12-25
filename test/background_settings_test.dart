@@ -14,6 +14,58 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   const channel = MethodChannel('vela/background');
 
+  testWidgets('discovery requires consent and can be stopped immediately', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final changes = <bool>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: SettingsPage(
+          profile: 'test',
+          language: 'en',
+          appearance: 'light',
+          deviceName: 'Phone',
+          systemDeviceName: 'Phone',
+          changeSetting: (_, _) async {},
+          rename: (_) async {},
+          relaySettings: () async {},
+          diagnostics: () async {},
+          backgroundChanged: () async {},
+          changeLanDiscovery: (enabled) async => changes.add(enabled),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final toggle = find.widgetWithText(
+      SwitchListTile,
+      'Local network discovery',
+    );
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('device ID and local addresses'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(changes, isEmpty);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Enable discovery'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(changes, [true, false]);
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+  });
+
   testWidgets('secondary page headers stay aligned with their content', (
     tester,
   ) async {

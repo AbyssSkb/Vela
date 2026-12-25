@@ -1,5 +1,6 @@
 mod delivery;
 mod incoming_request;
+mod lan;
 mod network;
 mod outgoing_transfer;
 mod pairing;
@@ -33,6 +34,7 @@ pub fn init_app() {
 
 #[frb(opaque)]
 pub struct VelaNode {
+    lan: Arc<lan::Discovery>,
     delivery: delivery::Slot,
     presence: Arc<crate::presence::PresenceManager>,
     power: Arc<relay::RelayPower>,
@@ -285,6 +287,7 @@ impl VelaNode {
 
     pub async fn set_runtime_activity(&self, background: bool, sleeping: bool) {
         self.presence.activity.set_background(background);
+        self.lan.sleep(background && sleeping);
         if self
             .power
             .set_sleeping(&self.endpoint, background && sleeping)
@@ -301,6 +304,7 @@ impl VelaNode {
         } else {
             crate::diagnostics::network_changed();
         }
+        self.lan.network_changed();
         if self.power.sleeping() {
             return;
         }
@@ -323,6 +327,7 @@ impl VelaNode {
 
     pub async fn close(&self) {
         self.transfer_slots.close();
+        self.lan.enable(false);
         if let Some(queue) = self.delivery.get() {
             queue.stop();
         }

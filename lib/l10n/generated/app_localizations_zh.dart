@@ -983,6 +983,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appUpdateFailed => '更新失败。';
 
   @override
+  String get lanDiscovery => '局域网发现';
+
+  @override
+  String get lanDiscoveryHint =>
+      '没有互联网时，在 30 秒内分别打开两台设备上的 Vela 或刷新设备列表。搜索期间，同一网络中的其他人可以看到你的设备 ID 和本地地址。传输仍需配对。';
+
+  @override
+  String get lanDiscoveryEnable => '开启发现';
+
+  @override
   String get relaySettings => '中继服务器';
 
   @override

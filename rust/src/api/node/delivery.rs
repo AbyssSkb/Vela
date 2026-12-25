@@ -19,6 +19,7 @@ use tokio::task::spawn_blocking;
 pub(super) type Slot = Arc<OnceLock<Arc<Queue>>>;
 
 pub(super) struct Queue {
+    lan: Arc<super::lan::Discovery>,
     pub(super) store: Arc<OutboxStore>,
     pub(super) revision: watch::Sender<u64>,
     inbox: Arc<Inbox>,
@@ -138,6 +139,7 @@ impl VelaNode {
             .map(|record| (record.id().to_owned(), Entry::idle(record)))
             .collect();
         let queue = Arc::new(Queue {
+            lan: self.lan.clone(),
             store: Arc::new(store),
             inbox,
             lock: StdMutex::new(Some(lock)),
@@ -281,6 +283,7 @@ impl TransferJob {
         };
         let _staging = queue.staging.lock().await;
         queue.check_open()?;
+        queue.lan.request();
         let store = queue.store.clone();
         let stop = queue.stop.subscribe();
         let cancel = self.transfer.lock().unwrap().cancel.subscribe();

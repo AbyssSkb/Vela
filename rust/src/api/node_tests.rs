@@ -47,8 +47,10 @@ fn node_without_listener(endpoint: Endpoint) -> VelaNode {
         Arc::new(Mutex::new(std::collections::HashMap::new())),
         device_info.clone(),
     ));
+    let delivery = Arc::default();
     VelaNode {
-        delivery: Arc::default(),
+        lan: lan::Discovery::new(&endpoint, &trust, &delivery),
+        delivery,
         power: Arc::new(relay::RelayPower::new(&RelayMap::empty())),
         endpoint,
         trust,
