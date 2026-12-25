@@ -86,6 +86,8 @@ class SettingsPage extends StatefulWidget {
     required this.changeSetting,
     required this.rename,
     required this.relaySettings,
+    this.lanDiscovery = false,
+    this.changeLanDiscovery,
     required this.diagnostics,
     required this.backgroundChanged,
     this.openGuide,
@@ -96,6 +98,8 @@ class SettingsPage extends StatefulWidget {
   final Future<void> Function(String, String) changeSetting;
   final Future<void> Function(String) rename;
   final Future<void> Function() relaySettings;
+  final bool lanDiscovery;
+  final Future<void> Function(bool)? changeLanDiscovery;
   final Future<void> Function() diagnostics;
   final Future<void> Function() backgroundChanged;
   final VoidCallback? openGuide;
@@ -110,6 +114,8 @@ class _SettingsPageState extends State<SettingsPage>
   late String language = widget.language;
   late String appearance = widget.appearance;
   late String name = widget.deviceName;
+  late bool lanDiscovery = widget.lanDiscovery;
+  bool _changingDiscovery = false;
   ReceivedStorage get receivedStorage => widget.receivedStorage;
   bool openAfterReceive = false, autoAccept = false;
   bool defaultSaveLocation = true, saveLocationAvailable = true;
@@ -216,6 +222,39 @@ class _SettingsPageState extends State<SettingsPage>
     } finally {
       if (mounted) await _refreshBackground();
       if (mounted) setState(() => changingSystemSetting = false);
+    }
+  }
+
+  Future<void> _toggleDiscovery(bool enabled) async {
+    final t = AppLocalizations.of(context)!;
+    if (enabled) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: Text(t.lanDiscovery),
+          content: Text(t.lanDiscoveryHint),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: Text(t.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: Text(t.lanDiscoveryEnable),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true) return;
+    }
+    setState(() => _changingDiscovery = true);
+    try {
+      await widget.changeLanDiscovery!(enabled);
+      lanDiscovery = enabled;
+    } catch (_) {
+      if (mounted) showNotice(context, t.storageFailed, kind: NoticeKind.error);
+    } finally {
+      if (mounted) setState(() => _changingDiscovery = false);
     }
   }
 
@@ -656,6 +695,15 @@ class _SettingsPageState extends State<SettingsPage>
             ],
           ]),
           section(t.settingsTroubleshooting, [
+            if (widget.changeLanDiscovery != null) ...[
+              switchRow(
+                Icons.lan_outlined,
+                t.lanDiscovery,
+                lanDiscovery,
+                _changingDiscovery ? null : _toggleDiscovery,
+              ),
+              divider(),
+            ],
             row(Icons.dns_outlined, t.relaySettings, widget.relaySettings),
             divider(),
             row(

@@ -160,6 +160,27 @@ void main() {
     messenger.setMockMethodCallHandler(device, null);
   });
 
+  test('discovery stays private until enabled for this identity', () async {
+    SharedPreferences.setMockInitialValues({'lan_discovery_other': true});
+    await runtime.start();
+    expect(node.lanDiscovery, isFalse);
+    await runtime.setLanDiscovery(true);
+    expect(node.lanDiscovery, isTrue);
+    final settings = await SharedPreferences.getInstance();
+    expect(settings.getBool('lan_discovery_test'), isTrue);
+    await runtime.setLanDiscovery(false);
+    expect(node.lanDiscovery, isFalse);
+    expect(settings.getBool('lan_discovery_test'), isFalse);
+    expect(settings.getBool('lan_discovery_other'), isTrue);
+  });
+
+  test('startup restores explicit local discovery consent', () async {
+    SharedPreferences.setMockInitialValues({'lan_discovery_test': true});
+    await runtime.start();
+    expect(node.lanDiscovery, isTrue);
+    expect(runtime.lanDiscovery, isTrue);
+  });
+
   test('repeated start keeps the same node and store', () async {
     final first = await runtime.start();
     expect(await runtime.start(), same(first));

@@ -18,6 +18,7 @@ impl VelaNode {
         let result = {
             let mut state = self.trust.write().await;
             state.replace_trusted_peers(desired);
+            self.lan.retain(&state);
             if let Some(queue) = self.delivery.get() {
                 queue.reconcile(&state).await
             } else {
@@ -35,6 +36,7 @@ impl VelaNode {
             .parse::<iroh::EndpointId>()
             .map_err(|_| anyhow!("invalid device ID"))?;
         self.trust.write().await.begin_pairing(peer_id.clone());
+        self.lan.pairing();
         self.presence.reconcile_trusted_peers().await;
         if let Some(queue) = self.delivery.get() {
             queue.forget(&peer_id).await?;
@@ -48,7 +50,11 @@ impl VelaNode {
         peer_id
             .parse::<iroh::EndpointId>()
             .map_err(|_| anyhow!("invalid device ID"))?;
-        self.trust.write().await.end_pairing(&peer_id);
+        {
+            let mut state = self.trust.write().await;
+            state.end_pairing(&peer_id);
+            self.lan.retain(&state);
+        }
         self.presence.reconcile_trusted_peers().await;
         Ok(())
     }
@@ -57,6 +63,7 @@ impl VelaNode {
         if !self.presence.revoke_if_unpaired(&peer_id).await {
             return false;
         }
+        self.lan.retain(&*self.trust.read().await);
         if let Some(queue) = self.delivery.get() {
             // Trust is already revoked. The ensuing membership sync will retry
             // cleanup if the disk is not writable right now.
@@ -68,6 +75,9 @@ impl VelaNode {
     }
 
     pub async fn set_presence_monitoring(&self, enabled: bool) -> Result<()> {
+        if enabled {
+            self.lan.request();
+        }
         self.presence.set_monitoring(enabled).await
     }
 

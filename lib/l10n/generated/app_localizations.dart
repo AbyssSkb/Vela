@@ -1910,6 +1910,24 @@ abstract class AppLocalizations {
   /// **'Could not update.'**
   String get appUpdateFailed;
 
+  /// No description provided for @lanDiscovery.
+  ///
+  /// In en, this message translates to:
+  /// **'Local network discovery'**
+  String get lanDiscovery;
+
+  /// No description provided for @lanDiscoveryHint.
+  ///
+  /// In en, this message translates to:
+  /// **'To connect without internet, open Vela or refresh the list on both devices within 30 seconds. During a search, others on this network can see your device ID and local addresses. Transfers still require pairing.'**
+  String get lanDiscoveryHint;
+
+  /// No description provided for @lanDiscoveryEnable.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable discovery'**
+  String get lanDiscoveryEnable;
+
   /// No description provided for @relaySettings.
   ///
   /// In en, this message translates to:

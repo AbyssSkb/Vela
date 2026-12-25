@@ -72,6 +72,27 @@ class AppRuntime {
   int _generation = 0;
   bool _disposed = false;
 
+  String get _lanKey => 'lan_discovery_$profile';
+  bool get lanDiscovery => _ready?.preferences.getBool(_lanKey) ?? false;
+
+  Future<void> setLanDiscovery(bool enabled) async {
+    final ready = _ready;
+    if (ready == null) throw StateError('Node is not running');
+    final old = lanDiscovery;
+    if (old == enabled) return;
+    final preferences = ready.preferences;
+    if (!await preferences.setBool(_lanKey, enabled)) {
+      await preferences.reload();
+      throw StateError('Could not save discovery setting');
+    }
+    try {
+      await _node?.setLanDiscovery(enabled: enabled);
+    } catch (_) {
+      await preferences.setBool(_lanKey, old);
+      rethrow;
+    }
+  }
+
   String relayTokenKey(String url) =>
       'relay_token_${profile}_${base64Url.encode(utf8.encode(url))}';
 
@@ -206,6 +227,9 @@ class AppRuntime {
       completed();
       entering('nodeInfo');
       await node.setDeviceInfo(name: name, deviceType: type);
+      await node.setLanDiscovery(
+        enabled: preferences.getBool(_lanKey) ?? false,
+      );
       completed();
       if (_disposed || generation != _generation) return null;
       _node = node;

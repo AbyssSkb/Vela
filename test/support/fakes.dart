@@ -151,6 +151,19 @@ class FakeNode implements VelaNode {
   @override
   Future<void> configureDelivery({required String directory}) async {}
 
+  bool lanDiscovery = false;
+  int lanRequests = 0;
+
+  @override
+  Future<void> setLanDiscovery({required bool enabled}) async {
+    lanDiscovery = enabled;
+  }
+
+  @override
+  Future<void> discoverLan() async {
+    if (lanDiscovery) lanRequests++;
+  }
+
   @override
   Future<OutboxSnapshot> waitOutbox({required BigInt afterRevision}) async {
     if (afterRevision == BigInt.zero) {
