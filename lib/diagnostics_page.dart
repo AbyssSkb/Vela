@@ -129,6 +129,33 @@ List<String> safeConnectionReport(List<DiagnosticEvent> events) {
   ];
 }
 
+// The same allowlist drives the local display and the copied report.
+const _nodeActivity = {
+  'uptimeMs': ('节点运行时间', 'Node uptime'),
+  'backgroundMs': ('后台时间', 'Time in background'),
+  'probesSent': ('发出的在线探测', 'Presence probes sent'),
+  'probesReceived': ('收到的在线探测', 'Presence probes received'),
+  'responsesSent': ('发出的探测响应', 'Probe responses sent'),
+  'relayReconnects': ('中继重连次数', 'Relay reconnects'),
+  'rebinds': ('网络重新绑定次数', 'Network rebinds'),
+  'received': ('接收成功次数', 'Successful receives'),
+  'receiveFailures': ('接收失败次数', 'Receive failures'),
+  'sentBytes': ('发出的文件数据', 'File payload sent'),
+  'receivedBytes': ('收到的文件数据', 'File payload received'),
+};
+const _androidActivity = {
+  'wakeLockMs': ('接收唤醒锁持有时间', 'Receive wake lock held'),
+  'networkCallbacks': ('网络回调次数', 'Network callbacks'),
+};
+
+String _activityTitle(bool chinese) => chinese ? '后台活动' : 'Background activity';
+
+String _nodeScope(bool chinese) =>
+    chinese ? '节点启动以来（含前台）' : 'Since node start, including foreground';
+
+String _androidScope(bool chinese) =>
+    chinese ? 'Android 进程启动以来' : 'Since Android process start';
+
 class DiagnosticsSnapshot {
   const DiagnosticsSnapshot({
     required this.nodeReady,
@@ -139,6 +166,7 @@ class DiagnosticsSnapshot {
     required this.events,
     this.unreachableDeviceNames = const [],
     this.reportEvents = const [],
+    this.activity,
   });
 
   final bool nodeReady;
@@ -150,18 +178,33 @@ class DiagnosticsSnapshot {
   final List<String> unreachableDeviceNames;
   // Live UI labels can name paired devices. The exported report cannot.
   final List<String> reportEvents;
+  final Map<String, int>? activity;
 
   String report(bool chinese, {DiagnosticJournalSnapshot? journal}) {
     final node = nodeReady
         ? (chinese ? '就绪' : 'Ready')
         : (chinese ? '未就绪' : 'Not ready');
     final relay = '${readyRelayCount ?? '—'} / $relayCount';
+    final counters = activity;
+    Map<String, int> counts(Iterable<String> keys) => {
+      for (final key in keys) key: ?counters?[key],
+    };
+    final nodeCounts = counts(_nodeActivity.keys);
+    final androidCounts = counts(_androidActivity.keys);
     return [
       'Vela ${chinese ? '诊断' : 'diagnostics'}',
       '${chinese ? '平台' : 'Platform'}: ${Platform.operatingSystem}',
       '${chinese ? '节点' : 'Node'}: $node',
       '${chinese ? '在线设备' : 'Reachable devices'}: $reachableCount / $peerCount',
       '${chinese ? '就绪中继' : 'Ready relays'}: $relay',
+      if (nodeCounts.isNotEmpty || androidCounts.isNotEmpty) ...[
+        '',
+        '${_activityTitle(chinese)}:',
+        if (nodeCounts.isNotEmpty)
+          '${_nodeScope(chinese)}: ${jsonEncode(nodeCounts)}',
+        if (androidCounts.isNotEmpty)
+          '${_androidScope(chinese)}: ${jsonEncode(androidCounts)}',
+      ],
       '',
       '${chinese ? '近期事件' : 'Recent events'}:',
       ...reportEvents,
@@ -205,10 +248,13 @@ class DiagnosticsPage extends StatefulWidget {
   State<DiagnosticsPage> createState() => _DiagnosticsPageState();
 }
 
-class _DiagnosticsPageState extends State<DiagnosticsPage> {
+class _DiagnosticsPageState extends State<DiagnosticsPage>
+    with WidgetsBindingObserver {
   DiagnosticsSnapshot? snapshot;
   TimeOfDay? refreshedAt;
   Timer? timer;
+  bool routeVisible = false;
+  bool refreshing = false;
   bool loading = false;
   bool reload = false;
   bool clearing = false;
@@ -224,15 +270,40 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
   @override
   void initState() {
     super.initState();
-    unawaited(_load());
-    timer = Timer.periodic(
-      const Duration(seconds: 2),
-      (_) => unawaited(_load()),
-    );
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Navigator disables tickers for routes covered by an opaque page.
+    routeVisible = TickerMode.valuesOf(context).enabled;
+    _updateRefresh(WidgetsBinding.instance.lifecycleState);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _updateRefresh(state);
+  }
+
+  void _updateRefresh(AppLifecycleState? state) {
+    final active =
+        routeVisible && (state == null || state == AppLifecycleState.resumed);
+    if (active == refreshing) return;
+    refreshing = active;
+    if (!active) {
+      timer?.cancel();
+      version++;
+    } else if (loading) {
+      reload = true;
+    } else {
+      unawaited(_load());
+    }
   }
 
   Future<void> _load() async {
-    if (loading) return;
+    if (loading || !refreshing) return;
+    timer?.cancel();
     loading = true;
     final request = version;
     try {
@@ -248,9 +319,15 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
       if (mounted && request == version) setState(() => failed = true);
     } finally {
       loading = false;
-      if (reload && mounted) {
+      if (mounted && refreshing) {
+        if (reload) {
+          reload = false;
+          unawaited(_load());
+        } else {
+          timer = Timer(const Duration(seconds: 2), _load);
+        }
+      } else {
         reload = false;
-        unawaited(_load());
       }
     }
   }
@@ -293,6 +370,7 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
             relayCount: current.relayCount,
             readyRelayCount: current.readyRelayCount,
             unreachableDeviceNames: current.unreachableDeviceNames,
+            activity: current.activity,
             events: const [],
           );
         });
@@ -386,6 +464,7 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     timer?.cancel();
     super.dispose();
   }
@@ -395,6 +474,7 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
     final t = AppLocalizations.of(context)!;
     final colors = Theme.of(context).colorScheme;
     final current = snapshot;
+    final activity = current?.activity;
     final notStarted = current?.nodeReady == false;
     final unreachable = current?.unreachableDeviceNames ?? const <String>[];
     final peersUnavailable =
@@ -567,6 +647,27 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
                         onChanged: changingEnabled ? null : _setEnabled,
                       ),
                     ),
+                    if (activity != null &&
+                        (_nodeActivity.keys.any(activity.containsKey) ||
+                            _androidActivity.keys.any(
+                              activity.containsKey,
+                            ))) ...[
+                      const SizedBox(height: 16),
+                      PageGroup(
+                        child: ExpansionTile(
+                          shape: const Border(),
+                          collapsedShape: const Border(),
+                          tilePadding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                          ),
+                          title: Text(
+                            _activityTitle(chinese),
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          children: [_ActivityDetails(activity, chinese)],
+                        ),
+                      ),
+                    ],
                     if (current != null) ...[
                       Padding(
                         padding: const EdgeInsets.fromLTRB(4, 24, 4, 12),
@@ -624,6 +725,82 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
             const SliverToBoxAdapter(child: SizedBox(height: 24)),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ActivityDetails extends StatelessWidget {
+  const _ActivityDetails(this.activity, this.chinese);
+
+  final Map<String, int> activity;
+  final bool chinese;
+
+  String _value(String key, int count) {
+    if (key.endsWith('Ms')) {
+      if (count < 1000) return '$count ms';
+      final seconds = count ~/ 1000;
+      if (seconds < 60) return '$seconds s';
+      final minutes = seconds ~/ 60;
+      if (minutes < 60) return '$minutes min ${seconds % 60} s';
+      return '${minutes ~/ 60} h ${minutes % 60} min';
+    }
+    if (key.endsWith('Bytes')) {
+      const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+      var unit = 0;
+      var size = count.toDouble();
+      while (size >= 1024 && unit < units.length - 1) {
+        size /= 1024;
+        unit++;
+      }
+      return '${size.toStringAsFixed(unit == 0 ? 0 : 1)} ${units[unit]}';
+    }
+    return '$count';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    Widget group(String scope, Map<String, (String, String)> labels) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text(
+            scope,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        for (final entry in labels.entries)
+          if (activity[entry.key] case final count?)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 12,
+                children: [
+                  Text(chinese ? entry.value.$1 : entry.value.$2),
+                  Text(
+                    _value(entry.key, count),
+                    style: theme.textTheme.labelLarge,
+                  ),
+                ],
+              ),
+            ),
+      ],
+    );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+      child: Column(
+        children: [
+          if (_nodeActivity.keys.any(activity.containsKey))
+            group(_nodeScope(chinese), _nodeActivity),
+          if (_androidActivity.keys.any(activity.containsKey))
+            group(_androidScope(chinese), _androidActivity),
+        ],
       ),
     );
   }

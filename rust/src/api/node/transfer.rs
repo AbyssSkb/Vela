@@ -183,6 +183,7 @@ impl VelaNode {
                     }
                 })?;
         Ok(TransferJob {
+            activity: self.presence.activity.clone(),
             endpoint: self.endpoint.clone(),
             trust: self.trust.clone(),
             progress: StdMutex::new((0, 0)),

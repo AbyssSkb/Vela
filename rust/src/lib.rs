@@ -1,6 +1,7 @@
 pub mod api;
 mod frb_generated;
 
+mod activity;
 mod content_kind;
 mod diagnostic_redact;
 mod diagnostics;

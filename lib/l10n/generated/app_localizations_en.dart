@@ -474,6 +474,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get checking => 'Checking';
 
   @override
+  String get presenceIdle => 'Idle · ready to send';
+
+  @override
   String get unknown => 'Status unknown';
 
   @override
@@ -729,6 +732,30 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get enableBackgroundReceiving => 'Allow background receiving';
+
+  @override
+  String get backgroundReceiveMode => 'Receiving mode';
+
+  @override
+  String get backgroundModeSaver => 'Battery saver';
+
+  @override
+  String get backgroundModeSaverHint =>
+      'Let connections sleep with the screen off. New requests may wait until you wake the phone. Active transfers continue.';
+
+  @override
+  String get backgroundModeBalanced => 'Balanced';
+
+  @override
+  String get backgroundModeBalancedHint =>
+      'Listen for requests without keeping the phone awake. Android may delay requests during sleep.';
+
+  @override
+  String get backgroundModeContinuous => 'Continuous';
+
+  @override
+  String get backgroundModeContinuousHint =>
+      'Keep the phone awake with the screen off while devices are paired. Uses more battery.';
 
   @override
   String get notificationSettings => 'Notifications';

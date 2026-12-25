@@ -432,6 +432,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get checking => '正在检查';
 
   @override
+  String get presenceIdle => '空闲 · 可直接发送';
+
+  @override
   String get unknown => '状态未知';
 
   @override
@@ -673,6 +676,27 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get enableBackgroundReceiving => '允许后台接收';
+
+  @override
+  String get backgroundReceiveMode => '接收模式';
+
+  @override
+  String get backgroundModeSaver => '省电';
+
+  @override
+  String get backgroundModeSaverHint => '熄屏时允许连接休眠，新请求可能要等到亮屏后才能收到。正在进行的传输会继续。';
+
+  @override
+  String get backgroundModeBalanced => '均衡';
+
+  @override
+  String get backgroundModeBalancedHint => '等待来件时允许手机休眠。休眠期间，系统可能延迟送达来件请求。';
+
+  @override
+  String get backgroundModeContinuous => '持续接收';
+
+  @override
+  String get backgroundModeContinuousHint => '有已配对设备时，熄屏后仍保持手机唤醒，耗电较多。';
 
   @override
   String get notificationSettings => '通知';

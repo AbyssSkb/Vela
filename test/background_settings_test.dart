@@ -331,6 +331,84 @@ void main() {
   }
 
   testWidgets(
+    'changing the receive mode while off does not start the service',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 480));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      SharedPreferences.setMockInitialValues({});
+      var mode = 'balanced';
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'status') {
+          return {'enabled': false, 'running': false, 'receiveMode': mode};
+        }
+        if (call.method == 'setReceiveMode') {
+          mode = call.arguments as String;
+          return null;
+        }
+        fail('Unexpected background operation: ${call.method}');
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await showPage(tester, () async {});
+      expect(find.text('Balanced'), findsOneWidget);
+      for (final (label, id) in [
+        ('Continuous', 'continuous'),
+        ('Battery saver', 'saver'),
+        ('Balanced', 'balanced'),
+      ]) {
+        await tester.tap(find.text('Receiving mode'));
+        await tester.pumpAndSettle();
+        final choice = find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text(label),
+        );
+        await tester.ensureVisible(choice);
+        await tester.pumpAndSettle();
+        await tester.tap(choice);
+        await tester.pumpAndSettle();
+        expect(mode, id);
+        expect(find.text(label), findsOneWidget);
+        expect(
+          tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+          isFalse,
+        );
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'a failed mode change keeps the native selection and reports the failure',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'status') {
+          return {
+            'running': true,
+            'nodeReady': true,
+            'receiveMode': 'continuous',
+          };
+        }
+        if (call.method == 'setReceiveMode') {
+          throw PlatformException(code: 'background');
+        }
+        fail('Unexpected background operation: ${call.method}');
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await showPage(tester, () async {});
+      await tester.tap(find.text('Receiving mode'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Battery saver'));
+      await tester.pumpAndSettle();
+      expect(find.text('Could not save settings.'), findsOneWidget);
+      expect(find.text('Continuous'), findsOneWidget);
+      expect(find.text('Battery saver'), findsNothing);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
     'a muted request channel opens that channel from background receiving',
     (tester) async {
       SharedPreferences.setMockInitialValues({'background_receive_test': true});

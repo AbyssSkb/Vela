@@ -17,6 +17,111 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  const activitySnapshot = DiagnosticsSnapshot(
+    nodeReady: true,
+    peerCount: 0,
+    reachableCount: 0,
+    relayCount: 0,
+    readyRelayCount: 0,
+    events: [],
+    activity: {
+      'uptimeMs': 61000,
+      'probesSent': 0,
+      'receivedBytes': 1536,
+      'wakeLockMs': 230,
+      'private-device-name': 98765,
+    },
+  );
+
+  test('activity report includes only available, allowlisted counts', () {
+    final report = activitySnapshot.report(false);
+    expect(report, contains('Background activity'));
+    expect(report, contains('"uptimeMs":61000'));
+    expect(report, contains('"probesSent":0'));
+    expect(report, contains('"receivedBytes":1536'));
+    expect(report, contains('Since Android process start: {"wakeLockMs":230}'));
+    expect(report, isNot(contains('networkCallbacks')));
+    expect(report, isNot(contains('private-device-name')));
+    expect(report, isNot(contains('98765')));
+  });
+
+  testWidgets('activity distinguishes zero, missing and process counters', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: DiagnosticsPage(
+          load: () async => activitySnapshot,
+          clear: () async {},
+          initialEnabled: false,
+          setEnabled: (_) async {},
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('后台活动'));
+    await tester.pumpAndSettle();
+    expect(find.text('节点启动以来（含前台）'), findsOneWidget);
+    expect(find.text('1 min 1 s'), findsOneWidget);
+    expect(find.text('发出的在线探测'), findsOneWidget);
+    expect(find.text('0'), findsOneWidget);
+    expect(find.text('1.5 KiB'), findsOneWidget);
+    expect(find.text('Android 进程启动以来'), findsOneWidget);
+    expect(find.text('230 ms'), findsOneWidget);
+    expect(find.text('网络回调次数'), findsNothing);
+    expect(find.text('98765'), findsNothing);
+  });
+
+  testWidgets('refresh pauses when hidden or covered and resumes promptly', (
+    tester,
+  ) async {
+    var loads = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: DiagnosticsPage(
+          load: () async {
+            loads++;
+            return activitySnapshot;
+          },
+          clear: () async {},
+          initialEnabled: false,
+          setEnabled: (_) async {},
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(loads, 1);
+    final lifecycle = tester.binding.handleAppLifecycleStateChanged;
+    lifecycle(AppLifecycleState.inactive);
+    lifecycle(AppLifecycleState.hidden);
+    await tester.pump(const Duration(seconds: 6));
+    lifecycle(AppLifecycleState.paused);
+    await tester.pump(const Duration(seconds: 6));
+    expect(loads, 1);
+    lifecycle(AppLifecycleState.hidden);
+    lifecycle(AppLifecycleState.inactive);
+    lifecycle(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(loads, 2);
+
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    unawaited(
+      navigator.push<void>(MaterialPageRoute(builder: (_) => const Scaffold())),
+    );
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 6));
+    expect(loads, 2);
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(loads, 3);
+    await tester.pump(const Duration(seconds: 2));
+    expect(loads, 4);
+  });
+
   testWidgets(
     'diagnostics offers the next action for an unavailable node or peer',
     (tester) async {

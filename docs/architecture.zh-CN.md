@@ -37,7 +37,7 @@ flowchart LR
 
 ## 可达性与后台运行
 
-Rust 在收到已验证的响应后更新在线证据及有效期。Flutter 的 `readCurrentSnapshot` 读取证据，`_watchSnapshotUpdates` 监听变化，`requestPeerProbes` 发起探测。系统唤醒后先让旧证据失效，再恢复连接。探测统计用于诊断。
+Rust 验证可达性证据并跟踪有效期。回到前台、完成配对或手动刷新时短暂开启探测。没有新证据时显示空闲，区别于近期检查失败。隐藏窗口后停止主动探测，不关闭来件监听。唤醒后先让旧证据失效，再恢复连接。仅在处理内容时采样进度。节点统计不依赖详细日志。
 
 Android 的接收服务可以在没有 Activity 时启动共享 FlutterEngine。`AppChannels` 负责区分应用在前台和后台时可用的系统操作。macOS 通过菜单栏继续运行，Windows 和 Linux 通过托盘处理窗口可见性、通知和退出。设备当前有没有连接、在线证据是否有效、对方是否仍授权，各有独立状态。
 

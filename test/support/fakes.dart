@@ -150,6 +150,17 @@ class FakeNode implements VelaNode {
   final freshCalls = <Completer<DeviceInfo>>[];
   var closed = false;
   var monitoring = false;
+  final activityChanges = <({bool background, bool sleeping})>[];
+  @override
+  Future<void> setRuntimeActivity({
+    required bool background,
+    required bool sleeping,
+  }) async {
+    activityChanges.add((background: background, sleeping: sleeping));
+  }
+
+  @override
+  Map<String, BigInt> activitySnapshot() => const {};
   var peerTrusted = true;
   var unpairedTaken = 0;
   var trustCalls = 0;

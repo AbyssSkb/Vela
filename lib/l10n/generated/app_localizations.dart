@@ -896,6 +896,12 @@ abstract class AppLocalizations {
   /// **'Checking'**
   String get checking;
 
+  /// No description provided for @presenceIdle.
+  ///
+  /// In en, this message translates to:
+  /// **'Idle · ready to send'**
+  String get presenceIdle;
+
   /// No description provided for @unknown.
   ///
   /// In en, this message translates to:
@@ -1321,6 +1327,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Allow background receiving'**
   String get enableBackgroundReceiving;
+
+  /// No description provided for @backgroundReceiveMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Receiving mode'**
+  String get backgroundReceiveMode;
+
+  /// No description provided for @backgroundModeSaver.
+  ///
+  /// In en, this message translates to:
+  /// **'Battery saver'**
+  String get backgroundModeSaver;
+
+  /// No description provided for @backgroundModeSaverHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Let connections sleep with the screen off. New requests may wait until you wake the phone. Active transfers continue.'**
+  String get backgroundModeSaverHint;
+
+  /// No description provided for @backgroundModeBalanced.
+  ///
+  /// In en, this message translates to:
+  /// **'Balanced'**
+  String get backgroundModeBalanced;
+
+  /// No description provided for @backgroundModeBalancedHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Listen for requests without keeping the phone awake. Android may delay requests during sleep.'**
+  String get backgroundModeBalancedHint;
+
+  /// No description provided for @backgroundModeContinuous.
+  ///
+  /// In en, this message translates to:
+  /// **'Continuous'**
+  String get backgroundModeContinuous;
+
+  /// No description provided for @backgroundModeContinuousHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep the phone awake with the screen off while devices are paired. Uses more battery.'**
+  String get backgroundModeContinuousHint;
 
   /// No description provided for @notificationSettings.
   ///

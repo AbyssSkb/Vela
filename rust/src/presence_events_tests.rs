@@ -642,6 +642,7 @@ fn old_or_equal_unpaired_proof_cannot_override_a_paired_proof() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     };
     let info = DeviceInfo {
@@ -665,6 +666,7 @@ fn old_or_equal_unpaired_proof_cannot_override_a_paired_proof() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     };
     assert_eq!(

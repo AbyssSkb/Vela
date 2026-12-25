@@ -4,10 +4,7 @@ use crate::failure_code::FailureCode;
 use anyhow::{bail, Result};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Mutex,
-};
+use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 pub(super) async fn send_file_contents_and_checksum(
@@ -16,6 +13,7 @@ pub(super) async fn send_file_contents_and_checksum(
     size: u64,
     buf: &mut [u8],
     receipt_possible: Option<&AtomicBool>,
+    sent_bytes: &std::sync::atomic::AtomicU64,
 ) -> Result<()> {
     let mut remaining = size;
     let mut hash = Sha256::new();
@@ -32,6 +30,7 @@ pub(super) async fn send_file_contents_and_checksum(
             .await
             .map_err(|_| FailureCode::Timeout.error("file send stalled"))?
             .map_err(|error| FailureCode::Network.error(error))?;
+        sent_bytes.fetch_add(n as u64, Ordering::Relaxed);
         hash.update(&buf[..n]);
         remaining -= n as u64;
     }
@@ -62,7 +61,7 @@ pub(super) async fn receive_file_contents_and_checksum(
     file: &mut tokio::fs::File,
     size: u64,
     buf: &mut [u8],
-    progress: &Mutex<(u64, u64)>,
+    job: &super::TransferJob,
     last_report: &mut (u64, tokio::time::Instant),
 ) -> Result<[u8; 32]> {
     let mut remaining = size;
@@ -74,13 +73,16 @@ pub(super) async fn receive_file_contents_and_checksum(
             .map_err(|_| FailureCode::Timeout.error("file receive stalled"))?
             .map_err(|error| FailureCode::Network.error(error))?
             .ok_or_else(|| FailureCode::Network.error("transfer interrupted"))?;
+        job.activity
+            .received_bytes
+            .fetch_add(n as u64, Ordering::Relaxed);
         file.write_all(&buf[..n])
             .await
             .map_err(|error| FailureCode::SaveFailed.io(error, "cannot write destination"))?;
         hash.update(&buf[..n]);
         remaining -= n as u64;
         let done = {
-            let mut progress = progress.lock().unwrap();
+            let mut progress = job.progress.lock().unwrap();
             progress.0 += n as u64;
             progress.0
         };

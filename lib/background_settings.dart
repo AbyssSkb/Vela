@@ -241,6 +241,26 @@ class BackgroundSettingsPage extends StatefulWidget {
   State<BackgroundSettingsPage> createState() => _BackgroundSettingsPageState();
 }
 
+enum _ReceiveMode {
+  saver,
+  balanced,
+  continuous;
+
+  static final byName = values.asNameMap();
+
+  String title(AppLocalizations t) => switch (this) {
+    saver => t.backgroundModeSaver,
+    balanced => t.backgroundModeBalanced,
+    continuous => t.backgroundModeContinuous,
+  };
+
+  String hint(AppLocalizations t) => switch (this) {
+    saver => t.backgroundModeSaverHint,
+    balanced => t.backgroundModeBalancedHint,
+    continuous => t.backgroundModeContinuousHint,
+  };
+}
+
 class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
     with WidgetsBindingObserver {
   static const channel = BackgroundReceiving.channel;
@@ -316,6 +336,55 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
     }
   }
 
+  Future<void> _chooseMode(_ReceiveMode current) async {
+    final t = AppLocalizations.of(context)!;
+    final selected = await showDialog<_ReceiveMode>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(t.backgroundReceiveMode),
+        scrollable: true,
+        contentPadding: const EdgeInsets.fromLTRB(8, 12, 8, 8),
+        content: SizedBox(
+          width: 320,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final mode in _ReceiveMode.values)
+                ListTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  title: Text(mode.title(t)),
+                  subtitle: Text(mode.hint(t)),
+                  selected: mode == current,
+                  trailing: mode == current
+                      ? const Icon(Icons.check_rounded)
+                      : null,
+                  onTap: () => Navigator.pop(context, mode),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(t.cancel),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || selected == null || selected == current) return;
+    setState(() => changing = true);
+    try {
+      await channel.invokeMethod<void>('setReceiveMode', selected.name);
+    } on PlatformException {
+      if (mounted) showNotice(context, t.storageFailed, kind: NoticeKind.error);
+    } finally {
+      if (mounted) await _refresh();
+      if (mounted) setState(() => changing = false);
+    }
+  }
+
   Future<void> _enableAlerts() async {
     setState(() => changing = true);
     try {
@@ -375,6 +444,7 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
       ),
     );
     final exempt = status['batteryExempt'] as bool?;
+    final mode = _ReceiveMode.byName[status['receiveMode']];
     final screenOffHint = BackgroundReceiving._lowPowerStandbyRestricts(status)
         ? t.backgroundLowPowerStandbyRestricted
         : exempt == false
@@ -430,6 +500,15 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
                       t.retry,
                       changing ? null : () => _toggle(true),
                     ),
+                  const Divider(height: 1, indent: 16, endIndent: 16),
+                  ListTile(
+                    title: Text(t.backgroundReceiveMode),
+                    subtitle: Text(mode?.title(t) ?? t.backgroundUnknown),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: changing || mode == null
+                        ? null
+                        : () => _chooseMode(mode),
+                  ),
                 ],
               ),
             ),
@@ -449,7 +528,8 @@ class _BackgroundSettingsPageState extends State<BackgroundSettingsPage>
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => _openSettings('battery_exemption'),
                   ),
-                  if (screenOffHint != null) batteryHint(screenOffHint),
+                  if (screenOffHint != null && mode != _ReceiveMode.saver)
+                    batteryHint(screenOffHint),
                   if (restricted) ...[
                     const Divider(height: 1, indent: 16, endIndent: 16),
                     ListTile(

@@ -219,7 +219,7 @@ def open_settings():
     return label('General')
 
 
-def settings_row(root, title):
+def settings_row(root, title, page='Settings'):
     for _ in range(6):
         if labeled_nodes(root, title):
             return root
@@ -227,7 +227,7 @@ def settings_row(root, title):
         x, y, right, bottom = bounds(scroll)
         mid = (x + right) // 2
         adb('shell', 'input', 'swipe', mid, y + (bottom-y)*4//5, mid, y + (bottom-y)//5, 400)
-        root = label('Settings')
+        root = label(page)
     raise RuntimeError(f'Settings row not found: {title}')
 
 
@@ -242,13 +242,23 @@ def enable_auto():
     wait_ui(lambda r: labeled_nodes(r, 'Devices') and not nodes(r, CTA), 'automatic receive home')
 
 
-def check_background_page(evidence):
-    root = settings_row(open_settings(), 'Background receiving')
-    tap(root, 'Background receiving')
-    wait_ui(lambda r: labeled_nodes(r, 'Service running') and labeled_nodes(r, 'Not exempt'),
-            'running with the default battery policy')
-    evidence.png('default-battery-background-settings')
-    wait_ui(lambda r: labeled_nodes(r, 'Receiving after a restart'), 'reboot guidance')
+def check_background_page(evidence, current, select_mode=None):
+    page = 'Background receiving'
+    root = settings_row(open_settings(), page)
+    tap(root, page)
+    root = wait_ui(lambda r: labeled_nodes(r, 'Service running') and labeled_nodes(r, current),
+                   f'running in {current} mode')
+    if select_mode:
+        tap(root, 'Receiving mode')
+        choices = wait_ui(lambda r: labeled_nodes(r, 'Cancel') and labeled_nodes(r, select_mode),
+                          'receiving modes')
+        tap(choices, select_mode)
+        wait_ui(lambda r: not labeled_nodes(r, 'Cancel') and labeled_nodes(r, select_mode)
+                and labeled_nodes(r, 'Service running'), f'switched to {select_mode}')
+    else:
+        root = settings_row(root, 'Not exempt', page)
+        evidence.png('default-battery-background-settings')
+        settings_row(root, 'Receiving after a restart', page)
     adb('shell', 'input', 'keyevent', 'BACK')
     label('Settings')
     adb('shell', 'input', 'keyevent', 'BACK')
@@ -360,16 +370,17 @@ def notification_action():
 
 def allowed_case(peer, work, evidence):
     choose_permission(evidence, True)
-    check_background_page(evidence)
+    check_background_page(evidence, 'Balanced')
+    observe_lock(evidence, 'wake_lock_foreground_idle_paired', False)
     home()
     sleep_screen()
-    wait_for(wake_lock, 'screen-off paired listener acquiring the lock', 10)
-    observe_lock(evidence, 'wake_lock_locked_paired_listener', True)
+    observe_lock(evidence, 'wake_lock_locked_balanced', False)
     # Limit the emulator's network (kbit/s), not Vela, to give dumpsys a genuine
     # in-flight interval. The transfer remains small even on a public relay.
     adb('emu', 'network', 'speed', '8192:8192')
     fixture = begin_file(peer, work, 'manual-notification', 16 * 1024 * 1024)
     wait_for(notification, 'incoming notification while device asleep')
+    observe_lock(evidence, 'wake_lock_pending_balanced_offer', False)
     wake_screen()
     adb('shell', 'cmd', 'statusbar', 'expand-notifications')
     action = notification_action()
@@ -383,6 +394,35 @@ def allowed_case(peer, work, evidence):
     verify_file(peer, fixture, evidence)
     wait_for(lambda: not wake_lock(), 'wake lock release after saving', 10)
     observe_lock(evidence, 'wake_lock_after_save', False)
+    adb('shell', 'cmd', 'statusbar', 'collapse')
+    resume()
+    check_background_page(evidence, 'Balanced', 'Continuous')
+    home()
+    sleep_screen()
+    wait_for(wake_lock, 'continuous mode keeping the paired listener awake', 10)
+    observe_lock(evidence, 'wake_lock_locked_continuous', True)
+    wake_screen()
+    wait_for(lambda: not wake_lock(), 'continuous mode releasing the lock on wake', 10)
+    resume()
+    check_background_page(evidence, 'Continuous', 'Battery saver')
+    home()
+    sleep_screen()
+    observe_lock(evidence, 'wake_lock_locked_saver', False)
+    wake_screen()
+    peer.command('wait-until-reachable')
+    peer.event('reachable')
+    fixture = begin_file(peer, work, 'saver-in-flight', 8 * 1024 * 1024)
+    wait_for(notification, 'incoming notification after waking in saver mode')
+    adb('shell', 'cmd', 'statusbar', 'expand-notifications')
+    click(notification_action())
+    peer.event('receiving')
+    sleep_screen()
+    observe_lock(evidence, 'wake_lock_locked_receiving_saver', True)
+    require(not select.select([peer.process.stdout], [], [], 0)[0], 'Saver transfer ended before sample')
+    verify_file(peer, fixture, evidence)
+    wait_for(lambda: not wake_lock(), 'saver mode releasing the lock after saving', 10)
+    observe_lock(evidence, 'wake_lock_locked_after_save_saver', False)
+    wake_screen()
     adb('shell', 'cmd', 'statusbar', 'collapse')
     before = channel_importance()
     require(all(v > 0 for v in before.values()), 'Unexpected pre-block channel state')

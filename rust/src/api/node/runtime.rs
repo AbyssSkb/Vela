@@ -25,6 +25,11 @@ pub(super) async fn start_node(
     for (url, config) in relays {
         relay_map.insert(url, Arc::new(config));
     }
+    let power = if relay_map.is_empty() {
+        super::relay::RelayPower::new(&iroh::endpoint::default_relay_mode().relay_map())
+    } else {
+        super::relay::RelayPower::new(&relay_map)
+    };
     let builder = if relay_map.is_empty() {
         Endpoint::builder(presets::N0)
     } else {
@@ -41,11 +46,14 @@ pub(super) async fn start_node(
         ])
         .bind()
         .await?;
-    Ok(start_node_with_endpoint(endpoint))
+    Ok(start_node_with_endpoint(endpoint, power))
 }
 
-pub(super) fn start_node_with_endpoint(endpoint: Endpoint) -> VelaNode {
-    let _home_relay_observer = spawn_home_relay_diagnostics(&endpoint);
+pub(super) fn start_node_with_endpoint(
+    endpoint: Endpoint,
+    power: super::relay::RelayPower,
+) -> VelaNode {
+    let power = Arc::new(power);
     let trust = Arc::new(RwLock::new(TrustState::default()));
     let device_info = Arc::new(RwLock::new(None::<DeviceInfo>));
     let (offer_tx, incoming_requests) = mpsc::channel(32);
@@ -63,6 +71,8 @@ pub(super) fn start_node_with_endpoint(endpoint: Endpoint) -> VelaNode {
         incoming_presence,
         device_info.clone(),
     ));
+    let _home_relay_observer = spawn_home_relay_diagnostics(&endpoint, presence.activity.clone());
+    let network_power = power.clone();
     let (network_changes, network_change_rx) = watch::channel(0u64);
     let network_endpoint = endpoint.clone();
     let closed_endpoint = endpoint.clone();
@@ -73,7 +83,15 @@ pub(super) fn start_node_with_endpoint(endpoint: Endpoint) -> VelaNode {
         move || {
             let endpoint = network_endpoint.clone();
             let presence = network_presence.clone();
+            let power = network_power.clone();
             async move {
+                if power.sleeping() {
+                    return;
+                }
+                presence
+                    .activity
+                    .rebinds
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 endpoint.network_change().await;
                 presence.request_probe().await;
             }
@@ -232,6 +250,7 @@ pub(super) fn start_node_with_endpoint(endpoint: Endpoint) -> VelaNode {
         }
     });
     VelaNode {
+        power,
         presence,
         endpoint,
         trust,

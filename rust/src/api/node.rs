@@ -33,6 +33,7 @@ pub fn init_app() {
 #[frb(opaque)]
 pub struct VelaNode {
     presence: Arc<crate::presence::PresenceManager>,
+    power: Arc<relay::RelayPower>,
     endpoint: Endpoint,
     trust: SharedTrust,
     network_changes: watch::Sender<u64>,
@@ -74,6 +75,7 @@ struct TransferOffer {
 
 #[frb(opaque)]
 pub struct TransferJob {
+    activity: Arc<crate::activity::Activity>,
     endpoint: Endpoint,
     trust: SharedTrust,
     progress: StdMutex<(u64, u64)>,
@@ -253,12 +255,31 @@ impl VelaNode {
         self.endpoint.home_relay_status().get().iter().count() as u32
     }
 
+    #[frb(sync)]
+    pub fn activity_snapshot(&self) -> std::collections::HashMap<String, u64> {
+        self.presence.activity.snapshot()
+    }
+
+    pub async fn set_runtime_activity(&self, background: bool, sleeping: bool) {
+        self.presence.activity.set_background(background);
+        if self
+            .power
+            .set_sleeping(&self.endpoint, background && sleeping)
+            .await
+        {
+            self.network_change(true).await;
+        }
+    }
+
     pub async fn network_change(&self, resumed: bool) {
         if resumed {
             crate::diagnostics::system_wake();
             self.presence.invalidate_for_resume().await;
         } else {
             crate::diagnostics::network_changed();
+        }
+        if self.power.sleeping() {
+            return;
         }
         self.presence.on_network_changed().await;
         self.network_changes

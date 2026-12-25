@@ -29,7 +29,10 @@ async fn start_local_test_node(secret: Vec<u8>) -> Result<VelaNode> {
         ])
         .bind()
         .await?;
-    Ok(runtime::start_node_with_endpoint(endpoint))
+    Ok(runtime::start_node_with_endpoint(
+        endpoint,
+        relay::RelayPower::new(&RelayMap::empty()),
+    ))
 }
 
 fn node_without_listener(endpoint: Endpoint) -> VelaNode {
@@ -42,6 +45,7 @@ fn node_without_listener(endpoint: Endpoint) -> VelaNode {
         device_info.clone(),
     ));
     VelaNode {
+        power: Arc::new(relay::RelayPower::new(&RelayMap::empty())),
         endpoint,
         trust,
         device_info,
@@ -284,7 +288,7 @@ async fn home_relay_watcher_records_initial_snapshot_and_stops_with_endpoint() {
         .await
         .unwrap();
     let local_id = endpoint.id().to_string();
-    let observer = spawn_home_relay_diagnostics(&endpoint);
+    let observer = spawn_home_relay_diagnostics(&endpoint, Arc::default());
     tokio::time::timeout(std::time::Duration::from_secs(3), async {
         loop {
             if crate::diagnostics::events().iter().any(|event| {
@@ -320,6 +324,35 @@ async fn default_node_keeps_official_discovery() {
     use super::*;
     let node = start_node(generate_secret()).await.unwrap();
     assert!(!node.endpoint.address_lookup().unwrap().is_empty());
+    node.close().await;
+}
+
+#[tokio::test]
+async fn saver_defers_rebind_and_restores_only_current_custom_relays() {
+    let node = start_node_with_relays(
+        generate_secret(),
+        vec!["https://127.0.0.1:9/".into()],
+        vec!["secret".into()],
+    )
+    .await
+    .unwrap();
+    let id = SecretKey::generate().public();
+    node.set_runtime_activity(true, true).await;
+    node.network_change(false).await;
+    assert_eq!(node.activity_snapshot()["rebinds"], 0);
+    assert!(relay_candidates(&node, id).await.is_empty());
+    node.add_relay("https://127.0.0.1:10/".into(), None)
+        .await
+        .unwrap();
+    node.remove_relay("https://127.0.0.1:9/".into())
+        .await
+        .unwrap();
+    assert!(relay_candidates(&node, id).await.is_empty());
+    node.set_runtime_activity(false, false).await;
+    assert_eq!(
+        relay_candidates(&node, id).await,
+        vec!["https://127.0.0.1:10/".parse::<RelayUrl>().unwrap()]
+    );
     node.close().await;
 }
 
@@ -1166,6 +1199,11 @@ async fn sends_between_two_local_iroh_nodes() {
             );
         }
     }
+    let stats = a.activity_snapshot();
+    assert_eq!(stats["sentBytes"], 3 * contents.len() as u64);
+    assert_eq!(stats["receivedBytes"], 2 * contents.len() as u64);
+    assert_eq!(stats["received"], 2);
+    assert_eq!(stats["receiveFailures"], 0);
     std::fs::write(&source, vec![0u8; 1024 * 1024 + 1]).unwrap();
     let oversized = a
         .send_file_to(
@@ -2578,6 +2616,8 @@ async fn receive_does_not_acknowledge_if_completion_marker_cannot_be_committed()
     .unwrap();
     assert!(sent.is_err());
     assert!(received.is_err());
+    assert_eq!(receiver.activity_snapshot()["received"], 0);
+    assert_eq!(receiver.activity_snapshot()["receiveFailures"], 1);
     assert_eq!(std::fs::read(&marker).unwrap(), b"previous");
     assert_eq!(std::fs::read_dir(&destination).unwrap().count(), 0);
     sender.close().await;

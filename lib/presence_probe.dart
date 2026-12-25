@@ -11,17 +11,6 @@ bool isPresenceVisible(
         state == AppLifecycleState.resumed ||
         state == AppLifecycleState.inactive);
 
-bool shouldMonitorPresence(
-  AppLifecycleState? state, {
-  required bool windowHidden,
-  required bool monitorWhileHidden,
-  bool androidBackgroundReceive = false,
-}) =>
-    androidBackgroundReceive ||
-    (state != AppLifecycleState.detached &&
-        (monitorWhileHidden ||
-            isPresenceVisible(state, windowHidden: windowHidden)));
-
 bool shouldRefreshForVisibility({
   required bool visible,
   required bool becameVisible,
@@ -34,14 +23,17 @@ Future<bool> retryNetworkChangeAfterWake(
   required void Function() onFailure,
   Future<void> Function()? delay,
 }) async {
-  while (shouldRetry()) {
+  for (var attempt = 0; attempt < 2 && shouldRetry(); attempt++) {
     try {
       await invalidate();
       return true;
     } catch (_) {
       if (!shouldRetry()) return false;
       onFailure();
-      await (delay?.call() ?? Future<void>.delayed(const Duration(seconds: 5)));
+      if (attempt == 0) {
+        await (delay?.call() ??
+            Future<void>.delayed(const Duration(seconds: 5)));
+      }
     }
   }
   return false;

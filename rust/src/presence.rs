@@ -72,6 +72,7 @@ impl Barriers {
     }
 }
 struct PeerProbeState {
+    activity: Arc<crate::activity::Activity>,
     session: Arc<PeerSession>,
     trace: u64,
     network_epoch: AtomicU64,
@@ -94,6 +95,8 @@ struct SnapshotWatcher {
 }
 type SnapshotSignature = Vec<(String, bool, Option<(String, String)>)>;
 pub(crate) struct PresenceManager {
+    pub(crate) activity: Arc<crate::activity::Activity>,
+    probe_started: watch::Sender<()>,
     endpoint: Endpoint,
     trust: SharedTrust,
     info: Arc<RwLock<Option<DeviceInfo>>>,
@@ -120,6 +123,8 @@ impl PresenceManager {
             endpoint,
             trust,
             info,
+            activity: Arc::default(),
+            probe_started: watch::channel(()).0,
             probes: Arc::new(Mutex::new(HashMap::new())),
             inbound_connections,
             monitoring: AtomicBool::new(false),
@@ -278,6 +283,7 @@ impl PresenceManager {
     ) -> Result<Arc<PeerProbeState>> {
         let address = EndpointAddr::new(id.parse()?);
         let peer = Arc::new(PeerProbeState {
+            activity: self.activity.clone(),
             session,
             trace: NEXT_TRACE.fetch_add(1, Ordering::Relaxed),
             network_epoch: AtomicU64::new(0),
@@ -289,6 +295,7 @@ impl PresenceManager {
             monitored: AtomicBool::new(monitored),
         });
         probes.insert(id.to_owned(), peer.clone());
+        self.probe_started.send_replace(());
         tokio::spawn(run_peer_presence(
             self.endpoint.clone(),
             address,
@@ -508,15 +515,21 @@ impl PresenceManager {
         let mut pending: HashMap<Nonce, (ProofInstant, std::sync::Weak<PeerProbeState>)> =
             HashMap::new();
         let mut path = None;
-        let mut stats = ProbeStats::new(0, 0, "incoming");
+        let mut stats = ProbeStats::new(0, 0, "incoming", self.activity.clone());
+        let mut starts = self.probe_started.subscribe();
+        let mut probing = registered.is_some();
         let mut last_received = tokio::time::Instant::now();
         loop {
             tokio::select! {
-                scheduled = interval.tick() => {
+                _ = starts.changed(), if !probing && registered.is_some() => {
+                    probing = true;
+                    interval.reset_immediately();
+                }
+                scheduled = interval.tick(), if probing => {
                     stats.tick(scheduled);
                     let trust = self.trust.read().await;
                     let active = registered.as_ref().is_some_and(|session| trust.is_current(sender, session));
-                    if !active { pending.clear(); continue; }
+                    if !active { break; }
                     let peer = self.probes.lock().await.get(sender).cloned();
                     if let Some(peer) = peer.filter(|p| registered.as_ref().is_some_and(|session| Arc::ptr_eq(&p.session, session)) && !p.stopped.load(Ordering::Relaxed) && !p.inactive()) {
                         if stats.set_trace(peer.trace) { path = None; }
@@ -526,7 +539,10 @@ impl PresenceManager {
                         let probe = send_probe(conn);
                         stats.probe(probe.is_some());
                         if let Some((nonce, sent)) = probe { pending.insert(nonce, (sent, Arc::downgrade(&peer))); }
-                    } else { pending.clear(); }
+                    } else {
+                        pending.clear();
+                        probing = false;
+                    }
                 },
                 _ = tokio::time::sleep_until(last_received + Duration::from_secs(15)) => break,
                 data = conn.read_datagram() => {
@@ -1018,7 +1034,7 @@ async fn connect_candidate(
     let mut proof_until = now + LEASE;
     let mut pending = HashMap::new();
     let mut path = None;
-    let mut stats = ProbeStats::new(peer.trace, attempt, "candidate");
+    let mut stats = ProbeStats::new(peer.trace, attempt, "candidate", peer.activity.clone());
     loop {
         tokio::select! {
             _ = deadline.wait_until(proof_until) => {

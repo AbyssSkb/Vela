@@ -75,6 +75,7 @@ async fn reordered_pong_does_not_expire_newer_connection_proof() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     let peers = Arc::new(Mutex::new(HashMap::from([(id.clone(), peer.clone())])));
@@ -143,6 +144,7 @@ async fn production_outgoing_and_incoming_share_bidirectional_proofs() {
             status: watch::channel(Status::default()).0,
             wake: Notify::new(),
             stopped: AtomicBool::new(false),
+            activity: Arc::default(),
             monitored: AtomicBool::new(false),
         })
     };
@@ -250,6 +252,18 @@ async fn incoming_session_probes_only_while_observed() {
             .is_err(),
         "unobserved peer must not be probed"
     );
+    let mut passive = vec![1; 9];
+    passive[1..].copy_from_slice(&42u64.to_be_bytes());
+    conn.send_datagram(passive.into()).unwrap();
+    let reply = tokio::time::timeout(Duration::from_secs(3), conn.read_datagram())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(reply[0], 2);
+    let stats = manager.activity.snapshot();
+    assert_eq!(stats["probesSent"], 0);
+    assert_eq!(stats["probesReceived"], 1);
+    assert_eq!(stats["responsesSent"], 1);
     let now = Instant::now();
     let peer = Arc::new(PeerProbeState {
         session: session.clone(),
@@ -260,10 +274,12 @@ async fn incoming_session_probes_only_while_observed() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     let mut status = peer.status.subscribe();
     manager.probes.lock().await.insert(id, peer.clone());
+    manager.probe_started.send_replace(());
     let ping = tokio::time::timeout(Duration::from_secs(3), conn.read_datagram())
         .await
         .unwrap()
@@ -336,6 +352,7 @@ async fn stalled_connections_do_not_block_recovery_without_network_event() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     manager.probes.lock().await.insert(id.clone(), peer.clone());
@@ -438,6 +455,7 @@ async fn initial_stalled_handshake_does_not_block_second_connection() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     let mut status = peer.status.subscribe();
@@ -533,6 +551,7 @@ async fn grace_period_can_recover_on_second_candidate() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     let mut status = peer.status.subscribe();
@@ -642,6 +661,7 @@ async fn old_session_recovery_cancels_both_backup_candidates() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     let mut status = peer.status.subscribe();
@@ -724,6 +744,7 @@ fn canceled_backup_records_superseded() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     let guard = CandidateGuard {
@@ -977,6 +998,7 @@ async fn connected_rolling_candidate_gets_full_pong_window() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     manager.probes.lock().await.insert(id.clone(), peer.clone());
@@ -1183,6 +1205,7 @@ async fn stopped_peer_cancels_pending_connection() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     peer.stopped.store(true, Ordering::Relaxed);
@@ -1210,6 +1233,7 @@ async fn slow_connection_survives_short_status_deadline() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     let epoch = peer.network_epoch.load(Ordering::Relaxed);
@@ -1249,6 +1273,7 @@ async fn network_change_cancels_pending_connection_but_refresh_does_not() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     manager
@@ -1306,6 +1331,7 @@ async fn pending_backup_dial_coalesces_repeated_network_changes() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     manager
@@ -1377,6 +1403,7 @@ async fn network_changes_do_not_extend_old_proof_deadline() {
         .0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     manager.probes.lock().await.insert(id.clone(), peer.clone());
@@ -1439,6 +1466,7 @@ async fn background_check_returns_without_waiting_for_the_first_proof() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     manager.probes.lock().await.insert(id.clone(), peer.clone());
@@ -1522,6 +1550,7 @@ async fn manual_refresh_respects_existing_proof_deadline() {
         .0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     manager.probes.lock().await.insert(id.clone(), peer);
@@ -1575,6 +1604,7 @@ async fn manual_refresh_tracks_newer_proof_without_extending_it() {
         .0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     manager.probes.lock().await.insert(id.clone(), peer.clone());
@@ -1639,6 +1669,7 @@ async fn manual_refresh_can_recover_a_previously_expired_proof() {
         .0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     manager.probes.lock().await.insert(id.clone(), peer.clone());
@@ -1715,6 +1746,7 @@ async fn network_change_starts_backup_before_old_session_expires() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     let mut status = peer.status.subscribe();
@@ -1840,6 +1872,7 @@ async fn connection_close_does_not_discard_unexpired_proof() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     let mut status = peer.status.subscribe();
@@ -1905,6 +1938,7 @@ async fn check_replaces_expired_peer_before_old_runner_removes_it() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     let mut peers = manager.probes.lock().await;
@@ -1970,6 +2004,7 @@ async fn runner_does_not_remove_peer_reactivated_before_cleanup() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     let peers = Arc::new(Mutex::new(HashMap::from([(id.clone(), peer.clone())])));
@@ -2044,6 +2079,7 @@ async fn real_session_expires_when_peer_stops_answering() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     let peers = Arc::new(Mutex::new(HashMap::from([(id.clone(), peer.clone())])));
@@ -2123,6 +2159,7 @@ async fn expired_session_reconnects_and_gets_new_proof() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     let peers = Arc::new(Mutex::new(HashMap::from([(id.clone(), peer.clone())])));
@@ -2205,6 +2242,7 @@ async fn consecutive_fast_dial_failures_are_all_recorded() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     let trusted = paired(&id, &session);
@@ -2306,6 +2344,7 @@ fn valid_response_updates_proof_while_diagnostics_are_disabled() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     };
     let info = DeviceInfo {
@@ -2313,7 +2352,7 @@ fn valid_response_updates_proof_while_diagnostics_are_disabled() {
         device_type: "mobile".into(),
     };
     let pong = [vec![2; 9], serde_json::to_vec(&info).unwrap()].concat();
-    let mut stats = ProbeStats::new(peer.trace, 1, "test");
+    let mut stats = ProbeStats::new(peer.trace, 1, "test", peer.activity.clone());
     let result = peer.accept_response(sent, &pong);
     stats.record_response(&result);
     assert_eq!(result, Ok(()));
@@ -2325,7 +2364,7 @@ fn valid_response_updates_proof_while_diagnostics_are_disabled() {
 
 #[test]
 fn healthy_probe_summaries_are_rate_limited() {
-    let mut stats = ProbeStats::new(1, 1, "test");
+    let mut stats = ProbeStats::new(1, 1, "test", Arc::default());
     let previous = Instant::now() - Duration::from_secs(59);
     stats.last_report = previous;
     stats.tick(tokio::time::Instant::now() - Duration::from_millis(30));
@@ -2338,7 +2377,7 @@ fn healthy_probe_summaries_are_rate_limited() {
 
 #[test]
 fn probe_stats_reset_across_recording_generations() {
-    let mut stats = ProbeStats::new(1, 1, "test");
+    let mut stats = ProbeStats::new(1, 1, "test", Arc::default());
     assert!(stats.recording_for(true, 100));
     stats.ping_attempts = 3;
     stats.pong_valid = 2;
@@ -2360,7 +2399,7 @@ fn probe_stats_reset_across_recording_generations() {
 
 #[test]
 fn first_probe_is_recorded_once_per_enabled_window_across_handoff() {
-    let mut candidate = ProbeStats::new(7, 3, "backup");
+    let mut candidate = ProbeStats::new(7, 3, "backup", Arc::default());
     assert!(candidate.probe_for(true, true, 10));
     let mut active = candidate;
     active.role = "active";

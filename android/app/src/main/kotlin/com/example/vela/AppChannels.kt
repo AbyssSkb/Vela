@@ -174,8 +174,16 @@ class AppChannels(private val context: VelaApplication) {
                     result.error("background", error.message, null)
                 }
             }
+            "setReceiveMode" -> {
+                try {
+                    ReceivingService.changeMode(context, call.arguments<String>())
+                    result.success(null)
+                } catch (error: RuntimeException) {
+                    result.error("background", error.message, null)
+                }
+            }
             "receiveActive" -> {
-                ReceivingService.receiveActive(call.arguments<Boolean>() == true)
+                ReceivingService.receiveActive(context, call.arguments<Boolean>() == true)
                 result.success(null)
             }
             "setNotificationPreference" -> {
@@ -204,9 +212,16 @@ class AppChannels(private val context: VelaApplication) {
                             manager.getNotificationChannel(id)?.importance !=
                                 NotificationManager.IMPORTANCE_NONE)
                 val requestNotifications = channelEnabled(ReceivingService.OFFERS)
+                val enabled = ReceivingService.isEnabled(context)
+                val mode = ReceivingService.receiveMode(context)
+                val policy = ReceivingService.policy(enabled, mode, power.isInteractive)
                 result.success(
                     mapOf(
-                        "enabled" to ReceivingService.isEnabled(context),
+                        "enabled" to enabled,
+                        "receiveMode" to mode.id,
+                        "receiveSleeping" to (policy == ReceivePower.SLEEP),
+                        "wakeLockMs" to ReceivingService.wakeLockMs,
+                        "networkCallbacks" to context.networkCallbacks,
                         "running" to ReceivingService.running,
                         "nodeReady" to context.nodeReady,
                         "networkBlocked" to context.networkBlocked,

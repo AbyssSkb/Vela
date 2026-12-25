@@ -37,7 +37,7 @@ A change to the device set first revokes trust where needed, then saves the devi
 
 ## Reachability and background operation
 
-Rust updates reachability evidence and its expiry after verifying a response. Flutter's `readCurrentSnapshot` reads it, `_watchSnapshotUpdates` listens for changes, and `requestPeerProbes` requests a probe. Wake handling invalidates stale evidence before recovering the connection. Probe statistics support diagnostics.
+Rust verifies reachability evidence and tracks expiry. Foreground visibility, pairing and manual refresh open short probe windows. Idle is distinct from a recent failed check. A closed window stops outbound probes, not the incoming listener. Wake handling invalidates stale evidence before recovering paths. Progress sampling runs only during content operations. Per-node diagnostics count traffic without requiring verbose logs.
 
 Android's receiving service can start the shared FlutterEngine without an Activity. `AppChannels` dispatches system actions according to whether the app is in the foreground or background. macOS stays available in the menu bar. Windows and Linux use the tray for window visibility, notifications, and quitting. An open connection, valid reachability evidence, and peer authorization are independent states.
 
