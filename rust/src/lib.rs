@@ -9,6 +9,7 @@ mod diagnostics;
 mod failure_code;
 mod inbox;
 mod outbox_store;
+mod partial;
 mod presence;
 mod proof_clock;
 mod protocol;

@@ -26,6 +26,25 @@ fn queued(store: &OutboxStore, path: &str) -> Record {
 }
 
 #[test]
+fn existing_queue_without_resume_capability_remains_deliverable() {
+    let (tmp, store) = fixture();
+    let mut record = queued(&store, &source(&tmp, "legacy", b"before upgrade"));
+    record.offer.delivery.as_mut().unwrap().resume = false;
+    store.save(&record).unwrap();
+    let path = store.root.join(record.id()).join(MANIFEST);
+    let manifest: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert!(manifest["record"]["offer"]["delivery"]
+        .get("resume")
+        .is_none());
+    let restored = store.load().unwrap().pop().unwrap();
+    assert_eq!(restored.status, Status::Waiting);
+    assert_eq!(
+        fs::read(&store.paths(&restored)[0]).unwrap(),
+        b"before upgrade"
+    );
+}
+
+#[test]
 fn duplicate_names_survive_source_edits_deletion_and_restart() {
     let (tmp, store) = fixture();
     let paths = [
@@ -369,7 +388,7 @@ fn queue_quotas_include_unapproved_copies_and_exclude_retired_payloads() {
     let one = std::slice::from_ref(&path);
     let staged = store.prepare(PEER, one, "file", || false).unwrap();
     let full = Usage::default()
-        .including(MAX_BYTES - 1)
+        .including(MAX_PENDING_BYTES - 1)
         .unwrap()
         .including(1)
         .unwrap();

@@ -168,7 +168,10 @@ pub(super) fn set_transfer_connection(
 ) -> Result<()> {
     let mut state = transfer.lock().unwrap();
     if *state.cancel.borrow() {
-        conn.close(0u32.into(), b"transfer cancelled");
+        conn.close(
+            crate::protocol::delivery::CANCELLED.into(),
+            b"transfer cancelled",
+        );
         return Err(FailureCode::Cancelled.error("transfer cancelled"));
     }
     state.connection = Some(conn.clone());
@@ -304,7 +307,10 @@ impl TransferJob {
         let state = self.transfer.lock().unwrap();
         state.cancel.send_replace(true);
         if let Some(conn) = &state.connection {
-            conn.close(0u32.into(), b"transfer cancelled");
+            conn.close(
+                crate::protocol::delivery::CANCELLED.into(),
+                b"transfer cancelled",
+            );
         }
         if !self.started.load(Ordering::Acquire) {
             self.permit.lock().unwrap().take();

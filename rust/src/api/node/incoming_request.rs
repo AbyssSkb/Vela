@@ -160,23 +160,28 @@ impl IncomingRequest {
     async fn accept_transfer(
         &self,
         send: &mut SendStream,
-        attempt: Option<&Attempt>,
-    ) -> Result<()> {
+        attempt: Option<&mut Attempt>,
+    ) -> Result<Option<crate::partial::Parts>> {
         let _session = self.authorized().await?;
+        let durable = attempt.is_some();
+        let mut parts = None;
         if let Some(attempt) = attempt {
+            parts = attempt.reserve().await?;
             attempt.accept().await?;
         }
         tokio::time::timeout(std::time::Duration::from_secs(2), async {
-            if attempt.is_some() {
+            if durable {
                 send.write_u8(delivery::ACCEPT).await?;
-                send.write_u64(0).await
+                send.write_u64(parts.as_ref().map_or(0, |p| p.offset()))
+                    .await
             } else {
                 send.write_u8(delivery::LEGACY).await
             }
         })
         .await
         .map_err(|_| FailureCode::Timeout.error("acceptance timed out"))?
-        .map_err(|error| FailureCode::Network.error(error))
+        .map_err(|error| FailureCode::Network.error(error))?;
+        Ok(parts)
     }
 
     fn transfer_offer(&self, job: &TransferJob) -> Result<&TransferOffer> {
@@ -255,16 +260,31 @@ impl IncomingRequest {
             }
         };
         let (mut send, mut recv) = self.take_transfer_streams().await?;
-        let attempt = self.delivery.as_ref().map(Claim::take).transpose()?;
+        let mut attempt = self.delivery.as_ref().map(Claim::take).transpose()?;
         let mut outcome = job.activity.receiving();
         let cancel = job.transfer.lock().unwrap().cancel.subscribe();
         *job.progress.lock().unwrap() = (0, metadata.size);
         let batch = metadata.kind == ContentKind::Batch;
         let count = if batch { metadata.files.len() } else { 1 };
-        let mut paths = Vec::with_capacity(count);
+        let mut paths = Vec::new();
+        let mut deferred = false;
         let receive = async {
             set_transfer_connection(&job.transfer, &self._connection, false)?;
-            self.accept_transfer(&mut send, attempt.as_ref()).await?;
+            let parts = match self.accept_transfer(&mut send, attempt.as_mut()).await {
+                Err(error) if FailureCode::of(&error) == Some(FailureCode::StorageFull) => {
+                    deferred = true;
+                    let _ = send.write_u8(delivery::BUSY).await;
+                    let _ = send.finish();
+                    return Err(error);
+                }
+                result => result?,
+            };
+            let mut verified = Vec::new();
+            if parts.is_some() {
+                verified.reserve(count);
+            } else {
+                paths.reserve(count);
+            }
             let mut delivery = attempt.as_ref().map(|attempt| (attempt, Sha256::new()));
             let mut completed = Vec::new();
             let mut last_report = (0, tokio::time::Instant::now());
@@ -281,16 +301,21 @@ impl IncomingRequest {
                 };
                 // Opening a file cannot be cancelled. Track every creation and
                 // drain any pending writes before cleanup (also on Windows).
-                let (path, mut file) =
-                    create_unique_destination(Path::new(directory), name).await?;
-                paths.push(path);
+                let (offset, mut file) = if let Some(parts) = &parts {
+                    parts.file(index).await?
+                } else {
+                    let (path, file) =
+                        create_unique_destination(Path::new(directory), name).await?;
+                    paths.push(path);
+                    (0, file)
+                };
                 let received = cancellable_receive(
                     &cancel,
                     receive_file_contents_and_checksum(
                         &mut recv,
                         &mut send,
                         &mut file,
-                        size,
+                        offset..size,
                         &mut buf,
                         job,
                         &mut last_report,
@@ -303,14 +328,45 @@ impl IncomingRequest {
                     })?;
                 }
                 drop(file.into_std().await);
-                let digest = received?;
+                let digest = match received {
+                    Err(error) if FailureCode::of(&error) == Some(FailureCode::SourceChanged) => {
+                        // An old prefix failed verification. Clear it once;
+                        // a fresh receive uses the normal terminal checksum path.
+                        parts
+                            .as_ref()
+                            .context("missing checkpoint")?
+                            .reset()
+                            .await?;
+                        return Err(
+                            FailureCode::Network.error("retry without corrupted checkpoint")
+                        );
+                    }
+                    result => result?,
+                };
                 if let Some((_, hash)) = &mut delivery {
                     hash.update(digest);
                 }
-                if completion_path.is_some() {
+                if parts.is_some() {
+                    verified.push((name.clone(), size, digest));
+                } else if completion_path.is_some() {
                     completed.push(completion_entry(&paths[index], size, digest));
                 }
             }
+            let publication = if let Some(parts) = parts {
+                let publication = parts
+                    .prepare(directory.into(), verified, cancel.clone())
+                    .await?;
+                if completion_path.is_some() {
+                    completed.extend(
+                        publication
+                            .entries()
+                            .map(|(path, size, digest)| completion_entry(path, size, digest)),
+                    );
+                }
+                Some(publication)
+            } else {
+                None
+            };
             // Commit is deliberately not raced against cancellation or stream
             // close. A committed marker is a save, even with a lost receipt.
             let _session = self.authorized().await?;
@@ -318,9 +374,17 @@ impl IncomingRequest {
                 return Err(FailureCode::Cancelled.error("transfer cancelled"));
             }
             if let Some((attempt, hash)) = delivery {
-                attempt
-                    .save(hash.finalize().into(), completion_path, completed)
+                let saved = attempt
+                    .save(
+                        hash.finalize().into(),
+                        completion_path,
+                        completed,
+                        publication,
+                    )
                     .await?;
+                if !saved.is_empty() {
+                    paths = saved;
+                }
             } else if let Some(path) = completion_path {
                 tokio::task::spawn_blocking(move || {
                     persist_marker(Path::new(&path), &serde_json::to_vec(&completed)?)
@@ -344,13 +408,21 @@ impl IncomingRequest {
             for path in &paths {
                 remove_incomplete_file(path).await;
             }
-            let cancelled = *cancel.borrow();
+            let cancelled = *cancel.borrow()
+                || matches!(self._connection.close_reason(),
+                Some(iroh::endpoint::ConnectionError::ApplicationClosed(close))
+                    if close.error_code.into_inner() == u64::from(delivery::CANCELLED));
             if let Some(attempt) = &attempt {
                 if cancelled
-                    || !matches!(
-                        FailureCode::of(&error),
-                        Some(FailureCode::Network | FailureCode::Timeout | FailureCode::NodeClosed)
-                    )
+                    || (!deferred
+                        && !matches!(
+                            FailureCode::of(&error),
+                            Some(
+                                FailureCode::Network
+                                    | FailureCode::Timeout
+                                    | FailureCode::NodeClosed
+                            )
+                        ))
                 {
                     attempt.fail().await?;
                 }

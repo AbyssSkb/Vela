@@ -221,8 +221,8 @@ impl TransferJob {
             .await
             .map_err(|_| FailureCode::Timeout.error("transfer offer timed out"))?
             .map_err(|error| FailureCode::Network.error(error))?;
-        match (response, durable) {
-            (delivery::LEGACY, None) => (),
+        let mut offset = match (response, durable) {
+            (delivery::LEGACY, None) => 0,
             (delivery::LEGACY, Some((queue, record))) => {
                 if offer.delivery.as_ref().is_some_and(|tag| tag.known) {
                     return Err(
@@ -230,14 +230,24 @@ impl TransferJob {
                     );
                 }
                 queue.before_payload(record, true).await?;
+                0
             }
             (delivery::ACCEPT, Some((queue, record))) => {
                 let offset = tokio::time::timeout(TRANSFER_STALL_TIMEOUT, recv.read_u64())
                     .await
                     .map_err(|_| FailureCode::Timeout.error("receive offset timed out"))?
                     .map_err(|error| FailureCode::Network.error(error))?;
-                ensure!(offset == 0, "invalid receive offset");
+                ensure!(
+                    offset == 0
+                        || (offset <= total
+                            && offer
+                                .delivery
+                                .as_ref()
+                                .is_some_and(|tag| tag.resume && tag.known)),
+                    "invalid receive offset"
+                );
                 queue.before_payload(record, false).await?;
+                offset
             }
             (reply, _) => {
                 check_response_end(&mut recv).await?;
@@ -259,7 +269,7 @@ impl TransferJob {
                     _ => Err(anyhow!("invalid offer response")),
                 };
             }
-        }
+        };
         let write = async {
             let mut buf = vec![0u8; 64 * 1024];
             for (index, path) in paths.iter().enumerate() {
@@ -272,13 +282,15 @@ impl TransferJob {
                     .files
                     .get(index)
                     .map_or(total, |file| file.size);
+                let skip = offset.min(size);
+                offset -= skip;
                 send_file_contents_and_checksum(
                     &mut send,
                     &mut file,
-                    size,
+                    skip..size,
                     &mut buf,
-                    (index + 1 == paths.len()).then_some(&self.receipt_possible),
-                    &self.activity.sent_bytes,
+                    self,
+                    index + 1 == paths.len(),
                     durable.map(|(_, record)| &record.digests[index]),
                 )
                 .await?;
