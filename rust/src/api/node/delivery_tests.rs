@@ -7,6 +7,8 @@ use tokio::time::timeout;
 
 const LIMIT: Duration = Duration::from_secs(10);
 
+#[path = "host_tests.rs"]
+mod host_lifecycle;
 #[path = "resume_tests.rs"]
 mod resume;
 

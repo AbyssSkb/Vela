@@ -29,8 +29,16 @@ pub(super) async fn start_node(
     let power = if relay_map.is_empty() {
         super::relay::RelayPower::new(&iroh::endpoint::default_relay_mode().relay_map())
     } else {
-        super::relay::RelayPower::new(&relay_map)
+        super::relay::RelayPower::custom(&relay_map)
     };
+    let secret = SecretKey::from_bytes(&key);
+    #[cfg(target_os = "android")]
+    if let Some(node) = crate::android::RECEIVER
+        .take(secret.public(), &power)
+        .await?
+    {
+        return Ok(node);
+    }
     let builder = if relay_map.is_empty() {
         Endpoint::builder(presets::N0)
     } else {
@@ -39,7 +47,7 @@ pub(super) async fn start_node(
             .address_lookup(crate::relay_lookup::RelayLookup(relay_map))
     };
     let endpoint = builder
-        .secret_key(SecretKey::from_bytes(&key))
+        .secret_key(secret)
         .alpns(vec![
             alpn::TRANSFER.to_vec(),
             alpn::PAIRING.to_vec(),
@@ -60,6 +68,8 @@ pub(super) fn start_node_with_endpoint(
     let trust = Arc::new(RwLock::new(TrustState::default()));
     let device_info = Arc::new(RwLock::new(None::<DeviceInfo>));
     let (offer_tx, incoming_requests) = mpsc::channel(32);
+    let offer_arrived = Arc::new(tokio::sync::Notify::new());
+    let listener_wake = offer_arrived.clone();
     let listener = endpoint.clone();
     let listener_trust = trust.clone();
     let listener_info = device_info.clone();
@@ -114,6 +124,7 @@ pub(super) fn start_node_with_endpoint(
             let presence_manager = listener_manager.clone();
             let device_info = listener_info.clone();
             let offer_tx = offer_tx.clone();
+            let wake = listener_wake.clone();
             let delivery = listener_delivery.clone();
             tokio::spawn(async move {
                 let permit = permit;
@@ -305,11 +316,15 @@ pub(super) fn start_node_with_endpoint(
                     if let Some(guard) = failed_guard {
                         guard.release().await;
                     }
+                } else {
+                    wake.notify_one();
                 }
             });
         }
     });
     VelaNode {
+        client: super::host::Client::new(false),
+        offer_arrived,
         lan: super::lan::Discovery::new(&endpoint, &trust, &delivery),
         delivery,
         power,
@@ -319,6 +334,6 @@ pub(super) fn start_node_with_endpoint(
         network_changes,
         device_info,
         transfer_slots: Arc::new(Semaphore::new(1)),
-        incoming_requests: Mutex::new(incoming_requests),
+        incoming_requests: Arc::new(Mutex::new(incoming_requests)),
     }
 }

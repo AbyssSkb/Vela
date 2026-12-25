@@ -41,7 +41,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1691157905;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 899603661;
 
 // Section: executor
 
@@ -2258,6 +2258,111 @@ fn wire__crate__api__node__VelaNode_next_request_impl(
         },
     )
 }
+fn wire__crate__api__node__VelaNode_park_receiver_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "VelaNode_park_receiver",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<VelaNode>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok =
+                            crate::api::node::VelaNode::park_receiver(&*api_that_guard).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__node__VelaNode_pause_observers_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "VelaNode_pause_observers",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<VelaNode>,
+            >>::sse_decode(&mut deserializer);
+            let api_paused = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok = Ok::<_, ()>({
+                    crate::api::node::VelaNode::pause_observers(&*api_that_guard, api_paused);
+                })?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__node__VelaNode_remove_relay_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -3786,66 +3891,69 @@ fn pde_ffi_dispatcher_primary_impl(
             wire__crate__api__node__VelaNode_network_change_impl(port, ptr, rust_vec_len, data_len)
         }
         39 => wire__crate__api__node__VelaNode_next_request_impl(port, ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__node__VelaNode_remove_relay_impl(port, ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__node__VelaNode_replace_trusted_peers_impl(
-            port,
-            ptr,
-            rust_vec_len,
-            data_len,
-        ),
-        42 => {
-            wire__crate__api__node__VelaNode_retry_delivery_impl(port, ptr, rust_vec_len, data_len)
+        40 => {
+            wire__crate__api__node__VelaNode_park_receiver_impl(port, ptr, rust_vec_len, data_len)
         }
-        43 => wire__crate__api__node__VelaNode_revoke_if_unpaired_impl(
+        42 => wire__crate__api__node__VelaNode_remove_relay_impl(port, ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__node__VelaNode_replace_trusted_peers_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
         44 => {
+            wire__crate__api__node__VelaNode_retry_delivery_impl(port, ptr, rust_vec_len, data_len)
+        }
+        45 => wire__crate__api__node__VelaNode_revoke_if_unpaired_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        46 => {
             wire__crate__api__node__VelaNode_set_device_info_impl(port, ptr, rust_vec_len, data_len)
         }
-        45 => wire__crate__api__node__VelaNode_set_lan_discovery_impl(
+        47 => wire__crate__api__node__VelaNode_set_lan_discovery_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        46 => wire__crate__api__node__VelaNode_set_presence_monitoring_impl(
+        48 => wire__crate__api__node__VelaNode_set_presence_monitoring_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        47 => wire__crate__api__node__VelaNode_set_runtime_activity_impl(
+        49 => wire__crate__api__node__VelaNode_set_runtime_activity_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        48 => wire__crate__api__node__VelaNode_wait_outbox_impl(port, ptr, rust_vec_len, data_len),
-        49 => wire__crate__api__node__VelaNode_wait_presence_snapshot_impl(
+        50 => wire__crate__api__node__VelaNode_wait_outbox_impl(port, ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__node__VelaNode_wait_presence_snapshot_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        50 => wire__crate__api__node__VelaNode_wait_until_online_impl(
+        52 => wire__crate__api__node__VelaNode_wait_until_online_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        52 => wire__crate__api__node__generate_secret_impl(port, ptr, rust_vec_len, data_len),
-        53 => wire__crate__api__node__init_app_impl(port, ptr, rust_vec_len, data_len),
-        54 => {
+        54 => wire__crate__api__node__generate_secret_impl(port, ptr, rust_vec_len, data_len),
+        55 => wire__crate__api__node__init_app_impl(port, ptr, rust_vec_len, data_len),
+        56 => {
             wire__crate__api__folder__new_folder_archive_job_impl(port, ptr, rust_vec_len, data_len)
         }
-        57 => wire__crate__api__node__start_node_impl(port, ptr, rust_vec_len, data_len),
-        58 => {
+        59 => wire__crate__api__node__start_node_impl(port, ptr, rust_vec_len, data_len),
+        60 => {
             wire__crate__api__node__start_node_with_relays_impl(port, ptr, rust_vec_len, data_len)
         }
-        59 => wire__crate__api__node__test_relay_impl(port, ptr, rust_vec_len, data_len),
+        61 => wire__crate__api__node__test_relay_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3882,9 +3990,10 @@ fn pde_ffi_dispatcher_sync_impl(
         ),
         36 => wire__crate__api__node__VelaNode_id_impl(ptr, rust_vec_len, data_len),
         38 => wire__crate__api__node__VelaNode_new_transfer_job_impl(ptr, rust_vec_len, data_len),
-        51 => wire__crate__api__node__diagnostics_monotonic_ms_impl(ptr, rust_vec_len, data_len),
-        55 => wire__crate__api__node__proof_clock_now_ns_impl(ptr, rust_vec_len, data_len),
-        56 => wire__crate__api__node__set_diagnostics_enabled_impl(ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__node__VelaNode_pause_observers_impl(ptr, rust_vec_len, data_len),
+        53 => wire__crate__api__node__diagnostics_monotonic_ms_impl(ptr, rust_vec_len, data_len),
+        57 => wire__crate__api__node__proof_clock_now_ns_impl(ptr, rust_vec_len, data_len),
+        58 => wire__crate__api__node__set_diagnostics_enabled_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }

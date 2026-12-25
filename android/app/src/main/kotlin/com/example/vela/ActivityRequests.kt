@@ -15,6 +15,9 @@ internal class ActivityRequests {
     var saveCancelled = false
     var pendingMedia: MethodChannel.Result? = null
     private val notificationReplies = ArrayDeque<MethodChannel.Result>()
+    val busy: Boolean get() = pendingExport != null || exportPreparing != null ||
+        pendingDirectory != null || pendingFolderPick != null || pendingSave != null ||
+        pendingMedia != null || notificationReplies.isNotEmpty()
 
     fun beginNotifications(result: MethodChannel.Result): Boolean {
         notificationReplies.addLast(result)

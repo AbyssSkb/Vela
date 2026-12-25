@@ -10,6 +10,7 @@ use tokio::sync::Mutex;
 // The endpoint and its custom address lookup share their relay map. Keep a
 // separate copy of the configured entries, including credentials, for resume.
 pub(super) struct RelayPower {
+    custom: bool,
     sleeping: AtomicBool,
     configured: Mutex<std::collections::HashMap<RelayUrl, Arc<RelayConfig>>>,
 }
@@ -22,9 +23,27 @@ impl RelayPower {
             .filter_map(|url| map.get(&url).map(|config| (url, config)))
             .collect();
         Self {
+            custom: false,
             sleeping: AtomicBool::new(false),
             configured: Mutex::new(configured),
         }
+    }
+
+    pub(super) fn custom(map: &iroh::RelayMap) -> Self {
+        Self {
+            custom: true,
+            ..Self::new(map)
+        }
+    }
+
+    #[cfg(any(target_os = "android", test))]
+    pub(super) async fn matches(&self, requested: &Self) -> bool {
+        if self.custom != requested.custom {
+            return false;
+        }
+        let current = self.configured.lock().await;
+        let desired = requested.configured.lock().await;
+        *current == *desired
     }
 
     pub(super) fn sleeping(&self) -> bool {

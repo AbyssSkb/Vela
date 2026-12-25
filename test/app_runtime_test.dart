@@ -90,6 +90,15 @@ class _MemoryFactory implements SqfliteDatabaseFactory {
 }
 
 class _RetryCloseNode extends FakeNode {
+  bool parked = false;
+  bool failPark = false;
+
+  @override
+  Future<void> parkReceiver() async {
+    if (failPark) throw StateError('native listener unavailable');
+    parked = true;
+  }
+
   bool failClose = false;
   int failedCloses = 0;
 
@@ -203,6 +212,35 @@ void main() {
       await closing;
       expect(database.closed, isTrue);
       expect(node.closed, isTrue);
+    },
+  );
+
+  test('handoff drains trust writes before retaining the receiver across UI disposal', () async {
+    await runtime.start();
+    database.holdWrite = true;
+    final write = runtime.devices!.pair(peerId, 'Phone', 'mobile');
+    await database.writeStarted.future;
+    final parking = runtime.close(keepReceiving: true);
+    expect(node.parked, isFalse);
+    expect(runtime.node, isNull);
+    database.releaseWrite.complete();
+    await write;
+    await parking;
+    await runtime.dispose();
+    expect(database.closed, isTrue);
+    expect(node.parked, isTrue);
+    expect(node.closed, isFalse);
+  });
+
+  test(
+    'failed handoff closes the endpoint so a fresh listener can bind',
+    () async {
+      await runtime.start();
+      node.failPark = true;
+      await expectLater(runtime.close(keepReceiving: true), throwsStateError);
+      expect(database.closed, isTrue);
+      expect(node.closed, isTrue);
+      expect(node.parked, isFalse);
     },
   );
 

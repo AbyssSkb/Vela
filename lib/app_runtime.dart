@@ -276,10 +276,10 @@ class AppRuntime {
     }
   }
 
-  Future<void> close() =>
-      _closing ??= _close().whenComplete(() => _closing = null);
+  Future<void> close({bool keepReceiving = false}) =>
+      _closing ??= _close(keepReceiving).whenComplete(() => _closing = null);
 
-  Future<void> _close() async {
+  Future<void> _close(bool keepReceiving) async {
     _generation++;
     final opening = _starting;
     _retiringNode ??= _node;
@@ -299,6 +299,11 @@ class AppRuntime {
     try {
       await _retiringDevices?.close();
       _retiringDevices = null;
+      if (keepReceiving) {
+        // No more peer writes or trust retries can race the native owner.
+        await _retiringNode!.parkReceiver();
+        _retiringNode = null;
+      }
     } finally {
       try {
         await _retiringNode?.close();

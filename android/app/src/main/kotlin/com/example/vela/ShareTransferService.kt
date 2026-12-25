@@ -18,6 +18,7 @@ internal class ShareTransferService : Service() {
     companion object {
         const val EXTRA_PEER = "com.example.vela.SHARE_PEER"
         private var active: ShareTransferService? = null
+        internal val busy: Boolean get() = active != null
 
         fun complete(id: String) {
             val service = active ?: return
@@ -139,6 +140,7 @@ internal class ShareTransferService : Service() {
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
         if (active === this) active = null
+        app.receiver.activityChanged()
         super.onDestroy()
     }
 

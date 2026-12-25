@@ -37,11 +37,13 @@ class BackgroundBridge(context: Context, private val isVisible: () -> Boolean) {
             "isVisible" -> result.success(isVisible())
             "nodeStarting" -> {
                 (context as VelaApplication).nodeReady = false
+                context.receiver.idleChanged(false)
                 ReceivingService.markStarting()
                 result.success(null)
             }
             "nodeReady" -> {
                 (context as VelaApplication).nodeReady = true
+                context.receiver.activityChanged()
                 ReceivingService.markReady(call.argument<String>("message"))
                 result.success(null)
             }

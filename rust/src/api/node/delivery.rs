@@ -19,6 +19,7 @@ use tokio::task::spawn_blocking;
 pub(super) type Slot = Arc<OnceLock<Arc<Queue>>>;
 
 pub(super) struct Queue {
+    root: PathBuf,
     lan: Arc<super::lan::Discovery>,
     pub(super) store: Arc<OutboxStore>,
     pub(super) revision: watch::Sender<u64>,
@@ -119,12 +120,20 @@ impl VelaNode {
     pub async fn configure_delivery(&self, directory: String) -> Result<()> {
         let root = PathBuf::from(directory).join(self.id());
         ensure!(root.is_absolute(), "delivery directory must be absolute");
+        if self.client.restored {
+            ensure!(
+                self.queue()?.root == root,
+                "delivery identity directory changed"
+            );
+            return Ok(());
+        }
         let trust = self.trust.write().await;
         ensure!(
             !trust.initialized && self.delivery.get().is_none(),
             "configure delivery before loading trust"
         );
         let receipts = root.join("inbox");
+        let configured_root = root.clone();
         let (lock, store, records) = spawn_blocking(move || -> Result<_> {
             let lock = delivery_store::lock(&root)?;
             let store = OutboxStore::open(root.join("outbox"))?;
@@ -139,6 +148,7 @@ impl VelaNode {
             .map(|record| (record.id().to_owned(), Entry::idle(record)))
             .collect();
         let queue = Arc::new(Queue {
+            root: configured_root,
             lan: self.lan.clone(),
             store: Arc::new(store),
             inbox,
@@ -172,6 +182,12 @@ impl VelaNode {
     }
 
     pub async fn wait_outbox(&self, after_revision: u64) -> Result<OutboxSnapshot> {
+        self.client
+            .observe(self.outbox_change(after_revision))
+            .await
+    }
+
+    async fn outbox_change(&self, after_revision: u64) -> Result<OutboxSnapshot> {
         let queue = self.queue()?;
         let mut changes = queue.revision.subscribe();
         loop {

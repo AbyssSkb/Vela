@@ -82,7 +82,9 @@ impl VelaNode {
     }
 
     pub async fn wait_presence_snapshot(&self, after_revision: u64) -> Result<PresenceSnapshot> {
-        self.presence.wait_snapshot(after_revision).await
+        self.client
+            .observe(self.presence.wait_snapshot(after_revision))
+            .await
     }
 
     pub async fn set_device_info(&self, name: String, device_type: String) -> Result<()> {

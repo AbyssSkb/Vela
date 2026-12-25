@@ -49,6 +49,8 @@ fn node_without_listener(endpoint: Endpoint) -> VelaNode {
     ));
     let delivery = Arc::default();
     VelaNode {
+        client: host::Client::new(false),
+        offer_arrived: Arc::default(),
         lan: lan::Discovery::new(&endpoint, &trust, &delivery),
         delivery,
         power: Arc::new(relay::RelayPower::new(&RelayMap::empty())),
@@ -58,7 +60,7 @@ fn node_without_listener(endpoint: Endpoint) -> VelaNode {
         presence,
         network_changes: watch::channel(0).0,
         transfer_slots: Arc::new(Semaphore::new(1)),
-        incoming_requests: Mutex::new(mpsc::channel(1).1),
+        incoming_requests: Arc::new(Mutex::new(mpsc::channel(1).1)),
     }
 }
 

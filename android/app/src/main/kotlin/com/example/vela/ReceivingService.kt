@@ -14,7 +14,8 @@ import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import io.flutter.plugin.common.MethodChannel
+import java.io.FileDescriptor
+import java.io.PrintWriter
 
 internal enum class ReceivePower { IDLE, SLEEP, HOLD_LOCK }
 
@@ -113,10 +114,7 @@ class ReceivingService : Service() {
             val sleep = power == ReceivePower.SLEEP
             if (sleeping == sleep) return
             sleeping = sleep
-            (context.applicationContext as VelaApplication).engine?.let {
-                MethodChannel(it.dartExecutor.binaryMessenger, BACKGROUND_CHANNEL)
-                    .invokeMethod("receivePolicyChanged", sleep)
-            }
+            (context.applicationContext as VelaApplication).receiver.policyChanged(sleep)
         }
 
         internal fun changeMode(context: Context, value: String?) {
@@ -166,6 +164,10 @@ class ReceivingService : Service() {
 
         fun ready(app: VelaApplication): Boolean =
             running && app.nodeReady && !app.networkBlocked
+
+        internal fun wakeForOffer() {
+            active?.startEngine()
+        }
 
         fun markStarting() {
             active?.updateStatus(R.string.background_starting)
@@ -283,7 +285,7 @@ class ReceivingService : Service() {
         if (application.nodeReady) markReady(null) else markStarting()
         refreshPower(this)
         handler.removeCallbacks(retryEngine)
-        startEngine()
+        if (!application.receiver.nativeOnly) startEngine()
         return START_STICKY
     }
 
@@ -292,10 +294,17 @@ class ReceivingService : Service() {
         unregisterReceiver(screenState)
         if (active === this) active = null
         running = false
+        (application as VelaApplication).receiver.stopped()
         setWakeLock(false)
         stopForeground(STOP_FOREGROUND_REMOVE)
         ReceivingTileService.refresh()
         super.onDestroy()
+    }
+
+    override fun dump(fd: FileDescriptor, writer: PrintWriter, args: Array<out String>) {
+        val app = application as VelaApplication
+        writer.println("nativeOnly=${app.receiver.nativeOnly} engine=${app.engine != null} ready=${app.nodeReady}")
+        writer.println("engineReleases=${app.receiver.releases} offerWakes=${app.receiver.offerWakes}")
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

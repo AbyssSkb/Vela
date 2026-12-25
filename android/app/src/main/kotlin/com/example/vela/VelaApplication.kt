@@ -10,12 +10,20 @@ import android.os.Handler
 import android.os.Looper
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.dart.DartExecutor
-import io.flutter.plugin.common.MethodChannel
+import androidx.annotation.Keep
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicLong
 
 class VelaApplication : Application() {
     private external fun initializeIroh(context: android.content.Context)
+    external fun updateReceiver(sleeping: Boolean, networkChanged: Boolean)
+    external fun stopReceiver()
+
+    internal val receiver = ReceiverHost(this)
+
+    @Keep
+    fun onIncomingRequest() = receiver.incoming()
+
     private val callbackCount = AtomicLong()
     val networkCallbacks: Long get() = callbackCount.get()
 
@@ -30,6 +38,7 @@ class VelaApplication : Application() {
     val currentActivity: MainActivity? get() = activity?.get()
 
     fun getOrCreateEngine(): FlutterEngine {
+        receiver.engineRequested()
         engine?.let { return it }
         val created = FlutterEngine(this)
         try {
@@ -39,16 +48,26 @@ class VelaApplication : Application() {
             throw e
         }
         engine = created
+        receiver.attached()
         return created
     }
 
+    internal fun releaseEngine(owner: FlutterEngine) {
+        check(engine === owner && currentActivity == null)
+        channels.releaseEngine()
+        engine = null
+        owner.destroy()
+    }
+
     fun attachActivity(value: MainActivity) {
+        receiver.engineRequested()
         activity = WeakReference(value)
     }
 
     fun detachActivity(value: MainActivity) {
         if (activity?.get() !== value) return
         activity = null
+        receiver.activityChanged()
         engine?.let {
             if (ReceivingService.running && !it.dartExecutor.isExecutingDart) startHeadlessEngine()
         }
@@ -56,11 +75,15 @@ class VelaApplication : Application() {
 
     fun startHeadlessEngine() {
         val existing = engine
-        if (existing?.dartExecutor?.isExecutingDart == true || activity?.get() != null) return
+        if (existing?.dartExecutor?.isExecutingDart == true || activity?.get() != null) {
+            if (ShareTransferService.busy) receiver.engineRequested()
+            return
+        }
         val created = getOrCreateEngine()
         try {
             created.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
         } catch (e: Exception) {
+            channels.releaseEngine()
             engine = null
             created.destroy()
             throw e
@@ -74,10 +97,7 @@ class VelaApplication : Application() {
         val handler = Handler(Looper.getMainLooper())
         val coalescer =
             NetworkChangeCoalescer({ task, delay -> handler.postDelayed(task, delay) }) {
-                engine?.let {
-                    MethodChannel(it.dartExecutor.binaryMessenger, BACKGROUND_CHANNEL)
-                        .invokeMethod("networkChanged", null)
-                }
+                receiver.networkChanged()
             }
         fun changed() {
             handler.post { coalescer.changed() }
