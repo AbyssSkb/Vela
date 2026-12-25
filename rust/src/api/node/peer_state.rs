@@ -15,9 +15,17 @@ impl VelaNode {
             id.parse::<iroh::EndpointId>()
                 .map_err(|_| anyhow!("invalid device ID"))?;
         }
-        self.trust.write().await.replace_trusted_peers(desired);
+        let result = {
+            let mut state = self.trust.write().await;
+            state.replace_trusted_peers(desired);
+            if let Some(queue) = self.delivery.get() {
+                queue.reconcile(&state).await
+            } else {
+                Ok(())
+            }
+        };
         self.presence.reconcile_trusted_peers().await;
-        Ok(())
+        result
     }
 
     /// Isolate the old trusted session before creating or accepting a pairing request.
@@ -26,8 +34,11 @@ impl VelaNode {
         peer_id
             .parse::<iroh::EndpointId>()
             .map_err(|_| anyhow!("invalid device ID"))?;
-        self.trust.write().await.begin_pairing(peer_id);
+        self.trust.write().await.begin_pairing(peer_id.clone());
         self.presence.reconcile_trusted_peers().await;
+        if let Some(queue) = self.delivery.get() {
+            queue.forget(&peer_id).await?;
+        }
         Ok(())
     }
 
@@ -43,7 +54,17 @@ impl VelaNode {
     }
 
     pub async fn revoke_if_unpaired(&self, peer_id: String) -> bool {
-        self.presence.revoke_if_unpaired(&peer_id).await
+        if !self.presence.revoke_if_unpaired(&peer_id).await {
+            return false;
+        }
+        if let Some(queue) = self.delivery.get() {
+            // Trust is already revoked. The ensuing membership sync will retry
+            // cleanup if the disk is not writable right now.
+            if queue.forget(&peer_id).await.is_err() {
+                log::warn!("could not clear revoked deliveries");
+            }
+        }
+        true
     }
 
     pub async fn set_presence_monitoring(&self, enabled: bool) -> Result<()> {
@@ -85,6 +106,9 @@ impl VelaNode {
         let info = self.presence.check(peer_id, fresh).await?;
         if !self.trust.read().await.is_current(peer_id, &session) {
             bail!("pairing changed")
+        }
+        if let Some(queue) = self.delivery.get() {
+            queue.reachable(Some(peer_id)).await;
         }
         Ok(info)
     }

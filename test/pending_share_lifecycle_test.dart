@@ -22,16 +22,18 @@ class SharedTextJob extends FakeTransferJob {
   int sends = 0;
 
   @override
-  Future<void> sendFile({
+  Future<bool> submit({
     required String peerId,
-    required String path,
+    required List<String> paths,
     required String kind,
   }) async {
+    final path = paths.single;
     sends++;
     peer = peerId;
     this.path = path;
     this.kind = kind;
     text = await File(path).readAsString();
+    return true;
   }
 }
 

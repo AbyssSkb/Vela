@@ -42,6 +42,7 @@ class DiagnosticJournal {
     'offline',
     'sendStarted',
     'sent',
+    'queued',
     'sendFailed',
     'sendCancelled',
     'sendUnknown',
@@ -67,7 +68,7 @@ class DiagnosticJournal {
     'folderFailed',
   };
   static final _startupPhase = RegExp(
-    r'^startup_(preferences|identity|storeOpen|storeLoad|deviceInfo|relayCredentials|node|trust|nodeInfo|complete)_(begin|done|failed)$',
+    r'^startup_(preferences|identity|storeOpen|storeLoad|deviceInfo|relayCredentials|node|delivery|trust|nodeInfo|complete)_(begin|done|failed)$',
   );
   static bool isPhaseAllowed(String phase) =>
       _phases.contains(phase) || _startupPhase.hasMatch(phase);

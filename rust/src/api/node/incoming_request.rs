@@ -9,11 +9,13 @@ use super::{
 };
 use crate::content_kind::ContentKind;
 use crate::failure_code::FailureCode;
-use crate::protocol::PAIRING_COMPLETE;
+use crate::inbox::{persist_marker, Attempt, Claim};
+use crate::protocol::{delivery, PAIRING_COMPLETE};
 use anyhow::Context;
 use anyhow::{anyhow, bail, Result};
 use flutter_rust_bridge::frb;
 use iroh::endpoint::{RecvStream, SendStream};
+use sha2::{Digest, Sha256};
 use std::future::Future;
 use std::path::Path;
 use std::sync::Arc;
@@ -47,13 +49,30 @@ impl IncomingRequest {
     }
 
     pub async fn decline(&self) -> Result<()> {
+        self.reject(false).await
+    }
+
+    pub async fn defer(&self) -> Result<()> {
+        self.reject(true).await
+    }
+
+    async fn reject(&self, temporary: bool) -> Result<()> {
         let mut send = self
             .send
             .lock()
             .await
             .take()
             .ok_or_else(|| anyhow!("offer already handled"))?;
-        send.write_u8(0).await?;
+        let mut response = delivery::DECLINED;
+        if let Some(claim) = &self.delivery {
+            let attempt = claim.take()?;
+            if temporary {
+                response = delivery::BUSY;
+            } else {
+                attempt.decline().await?;
+            }
+        }
+        send.write_u8(response).await?;
         if matches!(self.request, Request::Pairing(_)) {
             return self.finish_pairing_response(&mut send).await;
         }
@@ -125,7 +144,9 @@ impl IncomingRequest {
         Ok(())
     }
 
-    async fn accept_transfer(&self, send: &mut iroh::endpoint::SendStream) -> Result<()> {
+    async fn authorized(
+        &self,
+    ) -> Result<tokio::sync::RwLockReadGuard<'_, crate::trust::TrustState>> {
         let state = self.trust.read().await;
         let Some(session) = self.session.as_ref() else {
             bail!("sender is no longer paired")
@@ -133,11 +154,29 @@ impl IncomingRequest {
         if !state.is_current(&self.sender, session) {
             bail!("sender is no longer paired")
         }
-        tokio::time::timeout(std::time::Duration::from_secs(2), send.write_u8(1))
-            .await
-            .map_err(|_| FailureCode::Timeout.error("acceptance timed out"))?
-            .map_err(|error| FailureCode::Network.error(error))?;
-        Ok(())
+        Ok(state)
+    }
+
+    async fn accept_transfer(
+        &self,
+        send: &mut SendStream,
+        attempt: Option<&Attempt>,
+    ) -> Result<()> {
+        let _session = self.authorized().await?;
+        if let Some(attempt) = attempt {
+            attempt.accept().await?;
+        }
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            if attempt.is_some() {
+                send.write_u8(delivery::ACCEPT).await?;
+                send.write_u64(0).await
+            } else {
+                send.write_u8(delivery::LEGACY).await
+            }
+        })
+        .await
+        .map_err(|_| FailureCode::Timeout.error("acceptance timed out"))?
+        .map_err(|error| FailureCode::Network.error(error))
     }
 
     fn transfer_offer(&self, job: &TransferJob) -> Result<&TransferOffer> {
@@ -172,75 +211,12 @@ impl IncomingRequest {
         job: &TransferJob,
         completion_path: Option<String>,
     ) -> Result<Vec<String>> {
-        let _run = job.start()?;
         let metadata = self.transfer_offer(job)?;
         if metadata.kind != ContentKind::Batch {
             bail!("not a batch transfer")
         }
-        let (mut send, mut recv) = self.take_transfer_streams().await?;
-        let mut outcome = job.activity.receiving();
-        set_transfer_connection(&job.transfer, &self._connection, false)?;
-        let cancel = job.transfer.lock().unwrap().cancel.subscribe();
-        *job.progress.lock().unwrap() = (0, metadata.size);
-        let mut paths = Vec::new();
-        let mut completed = Vec::with_capacity(metadata.files.len());
-        let receive = async {
-            cancellable_receive(&cancel, self.accept_transfer(&mut send)).await?;
-            // The blocking filesystem open behind Tokio cannot be cancelled.
-            // Always await creation and register its path before racing data I/O.
-            let mut last_report = (0, tokio::time::Instant::now());
-            let mut buf = vec![0u8; 64 * 1024];
-            for entry in &metadata.files {
-                if *cancel.borrow() {
-                    return Err(FailureCode::Cancelled.error("transfer cancelled"));
-                }
-                let (path, mut file) =
-                    create_unique_destination(Path::new(&directory), &entry.name).await?;
-                paths.push(path);
-                let received = cancellable_receive(
-                    &cancel,
-                    receive_file_contents_and_checksum(
-                        &mut recv,
-                        &mut send,
-                        &mut file,
-                        entry.size,
-                        &mut buf,
-                        job,
-                        &mut last_report,
-                    ),
-                )
-                .await;
-                // A cancelled write may still own a file handle in Tokio.
-                // Drain it before removing an incomplete file on Windows.
-                drop(file.into_std().await);
-                completed.push(completion_entry(
-                    paths.last().unwrap(),
-                    entry.size,
-                    received?,
-                ));
-            }
-            if *cancel.borrow() {
-                return Err(FailureCode::Cancelled.error("transfer cancelled"));
-            }
-            persist_completion(completion_path, completed).await?;
-            outcome.saved = true;
-            cancellable_receive(&cancel, acknowledge_saved_files(&mut send)).await
-        };
-        let result = with_path_monitor(
-            receive,
-            receive_transfer_path(&self._connection, &job.transfer),
-        )
-        .await;
-        if !outcome.saved {
-            for path in &paths {
-                remove_incomplete_file(path).await;
-            }
-            result?;
-        }
-        Ok(paths
-            .iter()
-            .map(|path| path.to_string_lossy().into_owned())
-            .collect())
+        self.receive(metadata, &directory, job, completion_path)
+            .await
     }
 
     pub async fn receive_file(
@@ -249,57 +225,147 @@ impl IncomingRequest {
         job: &TransferJob,
         completion_path: Option<String>,
     ) -> Result<String> {
-        let _run = job.start()?;
         let metadata = self.transfer_offer(job)?;
         if metadata.kind == ContentKind::Batch {
             bail!("not a single-file transfer")
         }
+        self.receive(metadata, &directory, job, completion_path)
+            .await?
+            .pop()
+            .context("missing received file")
+    }
+
+    async fn receive(
+        &self,
+        metadata: &TransferOffer,
+        directory: &str,
+        job: &TransferJob,
+        completion_path: Option<String>,
+    ) -> Result<Vec<String>> {
+        let _run = match job.start() {
+            Ok(run) => run,
+            Err(error) => {
+                if let (Some(claim), Some(FailureCode::Cancelled)) =
+                    (&self.delivery, FailureCode::of(&error))
+                {
+                    let _streams = self.take_transfer_streams().await?;
+                    claim.take()?.fail().await?;
+                }
+                return Err(error);
+            }
+        };
         let (mut send, mut recv) = self.take_transfer_streams().await?;
+        let attempt = self.delivery.as_ref().map(Claim::take).transpose()?;
         let mut outcome = job.activity.receiving();
-        set_transfer_connection(&job.transfer, &self._connection, false)?;
         let cancel = job.transfer.lock().unwrap().cancel.subscribe();
-        let (path, mut file) =
-            create_unique_destination(Path::new(&directory), &metadata.name).await?;
         *job.progress.lock().unwrap() = (0, metadata.size);
+        let batch = metadata.kind == ContentKind::Batch;
+        let count = if batch { metadata.files.len() } else { 1 };
+        let mut paths = Vec::with_capacity(count);
         let receive = async {
-            cancellable_receive(&cancel, self.accept_transfer(&mut send)).await?;
+            set_transfer_connection(&job.transfer, &self._connection, false)?;
+            self.accept_transfer(&mut send, attempt.as_ref()).await?;
+            let mut delivery = attempt.as_ref().map(|attempt| (attempt, Sha256::new()));
+            let mut completed = Vec::new();
             let mut last_report = (0, tokio::time::Instant::now());
             let mut buf = vec![0u8; 64 * 1024];
-            let received = cancellable_receive(
-                &cancel,
-                receive_file_contents_and_checksum(
-                    &mut recv,
-                    &mut send,
-                    &mut file,
-                    metadata.size,
-                    &mut buf,
-                    job,
-                    &mut last_report,
-                ),
-            )
-            .await?;
+            for index in 0..count {
+                if *cancel.borrow() {
+                    return Err(FailureCode::Cancelled.error("transfer cancelled"));
+                }
+                let (name, size) = if batch {
+                    let entry = &metadata.files[index];
+                    (&entry.name, entry.size)
+                } else {
+                    (&metadata.name, metadata.size)
+                };
+                // Opening a file cannot be cancelled. Track every creation and
+                // drain any pending writes before cleanup (also on Windows).
+                let (path, mut file) =
+                    create_unique_destination(Path::new(directory), name).await?;
+                paths.push(path);
+                let received = cancellable_receive(
+                    &cancel,
+                    receive_file_contents_and_checksum(
+                        &mut recv,
+                        &mut send,
+                        &mut file,
+                        size,
+                        &mut buf,
+                        job,
+                        &mut last_report,
+                    ),
+                )
+                .await;
+                if received.is_ok() && attempt.is_some() {
+                    file.sync_all().await.map_err(|error| {
+                        FailureCode::SaveFailed.io(error, "cannot sync destination")
+                    })?;
+                }
+                drop(file.into_std().await);
+                let digest = received?;
+                if let Some((_, hash)) = &mut delivery {
+                    hash.update(digest);
+                }
+                if completion_path.is_some() {
+                    completed.push(completion_entry(&paths[index], size, digest));
+                }
+            }
+            // Commit is deliberately not raced against cancellation or stream
+            // close. A committed marker is a save, even with a lost receipt.
+            let _session = self.authorized().await?;
             if *cancel.borrow() {
                 return Err(FailureCode::Cancelled.error("transfer cancelled"));
             }
-            persist_completion(
-                completion_path,
-                vec![completion_entry(&path, metadata.size, received)],
-            )
-            .await?;
-            outcome.saved = true;
-            cancellable_receive(&cancel, acknowledge_saved_files(&mut send)).await
+            if let Some((attempt, hash)) = delivery {
+                attempt
+                    .save(hash.finalize().into(), completion_path, completed)
+                    .await?;
+            } else if let Some(path) = completion_path {
+                tokio::task::spawn_blocking(move || {
+                    persist_marker(Path::new(&path), &serde_json::to_vec(&completed)?)
+                })
+                .await??;
+            }
+            Ok(())
         };
         let result = with_path_monitor(
             receive,
             receive_transfer_path(&self._connection, &job.transfer),
         )
         .await;
-        if !outcome.saved {
-            drop(file.into_std().await);
-            remove_incomplete_file(&path).await;
-            result?;
+        if let Err(error) = result {
+            if FailureCode::of(&error) == Some(FailureCode::ResultUnknown) {
+                // The receive journal still owns this save. Dart must retain
+                // its marker until the ledger has been finalized on restart.
+                outcome.saved = true;
+                return Err(error);
+            }
+            for path in &paths {
+                remove_incomplete_file(path).await;
+            }
+            let cancelled = *cancel.borrow();
+            if let Some(attempt) = &attempt {
+                if cancelled
+                    || !matches!(
+                        FailureCode::of(&error),
+                        Some(FailureCode::Network | FailureCode::Timeout | FailureCode::NodeClosed)
+                    )
+                {
+                    attempt.fail().await?;
+                }
+            }
+            if cancelled {
+                return Err(FailureCode::Cancelled.error("transfer cancelled"));
+            }
+            return Err(error);
         }
-        Ok(path.to_string_lossy().into_owned())
+        outcome.saved = true;
+        let _ = cancellable_receive(&cancel, acknowledge_saved_files(&mut send)).await;
+        Ok(paths
+            .into_iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect())
     }
 }
 
@@ -309,37 +375,6 @@ fn completion_entry(path: &Path, size: u64, digest: [u8; 32]) -> serde_json::Val
         "size": size,
         "sha256": hex::encode(digest),
     })
-}
-
-async fn persist_completion(
-    completion_path: Option<String>,
-    files: Vec<serde_json::Value>,
-) -> Result<()> {
-    let Some(completion_path) = completion_path else {
-        return Ok(());
-    };
-    tokio::task::spawn_blocking(move || -> Result<()> {
-        use std::io::Write;
-        let path = Path::new(&completion_path);
-        let parent = path.parent().context("missing receipt directory")?;
-        let mut temporary = tempfile::NamedTempFile::new_in(parent)
-            .map_err(|error| FailureCode::SaveFailed.io(error, "cannot create receive marker"))?;
-        serde_json::to_writer(temporary.as_file_mut(), &files)
-            .map_err(|error| FailureCode::SaveFailed.error(error))?;
-        temporary
-            .as_file_mut()
-            .flush()
-            .map_err(|error| FailureCode::SaveFailed.io(error, "cannot flush receive marker"))?;
-        temporary
-            .as_file()
-            .sync_all()
-            .map_err(|error| FailureCode::SaveFailed.io(error, "cannot sync receive marker"))?;
-        temporary.persist_noclobber(path).map_err(|error| {
-            FailureCode::SaveFailed.io(error.error, "cannot commit receive marker")
-        })?;
-        Ok(())
-    })
-    .await?
 }
 
 async fn cancellable_receive<T>(

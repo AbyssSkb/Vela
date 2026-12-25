@@ -158,6 +158,11 @@ fn available_space(fd: SpaceHandle) -> Result<u64> {
     Ok((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
 }
 
+pub(crate) fn directory_space(directory: &Path) -> Result<u64> {
+    let file = open_nofollow(None, directory, true)?;
+    available_space(space_handle(&file))
+}
+
 fn check_space(handle: SpaceHandle) -> Result<()> {
     if available_space(handle)? < 256 * 1024 * 1024 {
         bail!("not enough free space for folder operation")

@@ -70,7 +70,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1628044951;
+  int get rustContentHash => 1653928355;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -112,7 +112,15 @@ abstract class RustLibApi extends BaseApi {
     required IncomingRequest that,
   });
 
+  Future<void> crateApiNodeIncomingRequestDefer({
+    required IncomingRequest that,
+  });
+
   IncomingRequestInfo crateApiNodeIncomingRequestInfo({
+    required IncomingRequest that,
+  });
+
+  bool crateApiNodeIncomingRequestPreviouslyAccepted({
     required IncomingRequest that,
   });
 
@@ -159,6 +167,13 @@ abstract class RustLibApi extends BaseApi {
     required List<String> paths,
   });
 
+  Future<bool> crateApiNodeTransferJobSubmit({
+    required TransferJob that,
+    required String peerId,
+    required List<String> paths,
+    required String kind,
+  });
+
   Map<String, BigInt> crateApiNodeVelaNodeActivitySnapshot({
     required VelaNode that,
   });
@@ -179,6 +194,11 @@ abstract class RustLibApi extends BaseApi {
     required String peerId,
   });
 
+  Future<void> crateApiNodeVelaNodeCancelDelivery({
+    required VelaNode that,
+    required String id,
+  });
+
   Future<DeviceInfo> crateApiNodeVelaNodeCheckPeer({
     required VelaNode that,
     required String peerId,
@@ -193,6 +213,11 @@ abstract class RustLibApi extends BaseApi {
 
   Future<void> crateApiNodeVelaNodeClose({required VelaNode that});
 
+  Future<void> crateApiNodeVelaNodeConfigureDelivery({
+    required VelaNode that,
+    required String directory,
+  });
+
   int crateApiNodeVelaNodeDiagnosticsConnectedRelayCount({
     required VelaNode that,
   });
@@ -202,6 +227,11 @@ abstract class RustLibApi extends BaseApi {
   });
 
   int crateApiNodeVelaNodeDiagnosticsTotalRelayCount({required VelaNode that});
+
+  Future<void> crateApiNodeVelaNodeDismissDelivery({
+    required VelaNode that,
+    required String id,
+  });
 
   Future<void> crateApiNodeVelaNodeEndPairing({
     required VelaNode that,
@@ -231,6 +261,11 @@ abstract class RustLibApi extends BaseApi {
     required List<String> trusted,
   });
 
+  Future<void> crateApiNodeVelaNodeRetryDelivery({
+    required VelaNode that,
+    required String id,
+  });
+
   Future<bool> crateApiNodeVelaNodeRevokeIfUnpaired({
     required VelaNode that,
     required String peerId,
@@ -251,6 +286,11 @@ abstract class RustLibApi extends BaseApi {
     required VelaNode that,
     required bool background,
     required bool sleeping,
+  });
+
+  Future<OutboxSnapshot> crateApiNodeVelaNodeWaitOutbox({
+    required VelaNode that,
+    required BigInt afterRevision,
   });
 
   Future<PresenceSnapshot> crateApiNodeVelaNodeWaitPresenceSnapshot({
@@ -563,6 +603,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiNodeIncomingRequestDefer({
+    required IncomingRequest that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerIncomingRequest(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 7,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiNodeIncomingRequestDeferConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNodeIncomingRequestDeferConstMeta =>
+      const TaskConstMeta(
+        debugName: "IncomingRequest_defer",
+        argNames: ["that"],
+      );
+
+  @override
   IncomingRequestInfo crateApiNodeIncomingRequestInfo({
     required IncomingRequest that,
   }) {
@@ -574,7 +650,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 7)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 8)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_incoming_request_info,
@@ -590,6 +666,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiNodeIncomingRequestInfoConstMeta =>
       const TaskConstMeta(
         debugName: "IncomingRequest_info",
+        argNames: ["that"],
+      );
+
+  @override
+  bool crateApiNodeIncomingRequestPreviouslyAccepted({
+    required IncomingRequest that,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerIncomingRequest(
+            that,
+            serializer,
+          );
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 9)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiNodeIncomingRequestPreviouslyAcceptedConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNodeIncomingRequestPreviouslyAcceptedConstMeta =>
+      const TaskConstMeta(
+        debugName: "IncomingRequest_previously_accepted",
         argNames: ["that"],
       );
 
@@ -617,7 +724,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 10,
             port: port_,
           );
         },
@@ -662,7 +769,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 11,
             port: port_,
           );
         },
@@ -698,7 +805,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 12,
             port: port_,
           );
         },
@@ -730,7 +837,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 11)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 13)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -768,7 +875,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 14,
             port: port_,
           );
         },
@@ -799,7 +906,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 13)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 15)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -827,7 +934,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 14)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 16)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_transfer_progress,
@@ -867,7 +974,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 17,
             port: port_,
           );
         },
@@ -907,7 +1014,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 16,
+            funcId: 18,
             port: port_,
           );
         },
@@ -929,6 +1036,48 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<bool> crateApiNodeTransferJobSubmit({
+    required TransferJob that,
+    required String peerId,
+    required List<String> paths,
+    required String kind,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerTransferJob(
+            that,
+            serializer,
+          );
+          sse_encode_String(peerId, serializer);
+          sse_encode_list_String(paths, serializer);
+          sse_encode_String(kind, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 19,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiNodeTransferJobSubmitConstMeta,
+        argValues: [that, peerId, paths, kind],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNodeTransferJobSubmitConstMeta =>
+      const TaskConstMeta(
+        debugName: "TransferJob_submit",
+        argNames: ["that", "peerId", "paths", "kind"],
+      );
+
+  @override
   Map<String, BigInt> crateApiNodeVelaNodeActivitySnapshot({
     required VelaNode that,
   }) {
@@ -940,7 +1089,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 20)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_Map_String_u_64_None,
@@ -978,7 +1127,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 21,
             port: port_,
           );
         },
@@ -1016,7 +1165,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 22,
             port: port_,
           );
         },
@@ -1055,7 +1204,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 23,
             port: port_,
           );
         },
@@ -1077,6 +1226,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiNodeVelaNodeCancelDelivery({
+    required VelaNode that,
+    required String id,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVelaNode(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 24,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiNodeVelaNodeCancelDeliveryConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNodeVelaNodeCancelDeliveryConstMeta =>
+      const TaskConstMeta(
+        debugName: "VelaNode_cancel_delivery",
+        argNames: ["that", "id"],
+      );
+
+  @override
   Future<DeviceInfo> crateApiNodeVelaNodeCheckPeer({
     required VelaNode that,
     required String peerId,
@@ -1093,7 +1280,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 25,
             port: port_,
           );
         },
@@ -1131,7 +1318,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 26,
             port: port_,
           );
         },
@@ -1162,7 +1349,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 23)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 27)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -1194,7 +1381,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 28,
             port: port_,
           );
         },
@@ -1213,6 +1400,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "VelaNode_close", argNames: ["that"]);
 
   @override
+  Future<void> crateApiNodeVelaNodeConfigureDelivery({
+    required VelaNode that,
+    required String directory,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVelaNode(
+            that,
+            serializer,
+          );
+          sse_encode_String(directory, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 29,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiNodeVelaNodeConfigureDeliveryConstMeta,
+        argValues: [that, directory],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNodeVelaNodeConfigureDeliveryConstMeta =>
+      const TaskConstMeta(
+        debugName: "VelaNode_configure_delivery",
+        argNames: ["that", "directory"],
+      );
+
+  @override
   int crateApiNodeVelaNodeDiagnosticsConnectedRelayCount({
     required VelaNode that,
   }) {
@@ -1224,7 +1449,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 25)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 30)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_u_32,
@@ -1256,7 +1481,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 26)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 31)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_diagnostic_event,
@@ -1285,7 +1510,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 27)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 32)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_u_32,
@@ -1305,6 +1530,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiNodeVelaNodeDismissDelivery({
+    required VelaNode that,
+    required String id,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVelaNode(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 33,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiNodeVelaNodeDismissDeliveryConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNodeVelaNodeDismissDeliveryConstMeta =>
+      const TaskConstMeta(
+        debugName: "VelaNode_dismiss_delivery",
+        argNames: ["that", "id"],
+      );
+
+  @override
   Future<void> crateApiNodeVelaNodeEndPairing({
     required VelaNode that,
     required String peerId,
@@ -1321,7 +1584,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 28,
+            funcId: 34,
             port: port_,
           );
         },
@@ -1352,7 +1615,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 29)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 35)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -1385,7 +1648,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 30,
+            funcId: 36,
             port: port_,
           );
         },
@@ -1416,7 +1679,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 31)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 37)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -1451,7 +1714,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 32,
+            funcId: 38,
             port: port_,
           );
         },
@@ -1490,7 +1753,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 33,
+            funcId: 39,
             port: port_,
           );
         },
@@ -1528,7 +1791,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 34,
+            funcId: 40,
             port: port_,
           );
         },
@@ -1550,6 +1813,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiNodeVelaNodeRetryDelivery({
+    required VelaNode that,
+    required String id,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVelaNode(
+            that,
+            serializer,
+          );
+          sse_encode_String(id, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 41,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiNodeVelaNodeRetryDeliveryConstMeta,
+        argValues: [that, id],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNodeVelaNodeRetryDeliveryConstMeta =>
+      const TaskConstMeta(
+        debugName: "VelaNode_retry_delivery",
+        argNames: ["that", "id"],
+      );
+
+  @override
   Future<bool> crateApiNodeVelaNodeRevokeIfUnpaired({
     required VelaNode that,
     required String peerId,
@@ -1566,7 +1867,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 35,
+            funcId: 42,
             port: port_,
           );
         },
@@ -1606,7 +1907,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 36,
+            funcId: 43,
             port: port_,
           );
         },
@@ -1644,7 +1945,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 37,
+            funcId: 44,
             port: port_,
           );
         },
@@ -1684,7 +1985,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 38,
+            funcId: 45,
             port: port_,
           );
         },
@@ -1706,6 +2007,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<OutboxSnapshot> crateApiNodeVelaNodeWaitOutbox({
+    required VelaNode that,
+    required BigInt afterRevision,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerVelaNode(
+            that,
+            serializer,
+          );
+          sse_encode_u_64(afterRevision, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 46,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_outbox_snapshot,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiNodeVelaNodeWaitOutboxConstMeta,
+        argValues: [that, afterRevision],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiNodeVelaNodeWaitOutboxConstMeta =>
+      const TaskConstMeta(
+        debugName: "VelaNode_wait_outbox",
+        argNames: ["that", "afterRevision"],
+      );
+
+  @override
   Future<PresenceSnapshot> crateApiNodeVelaNodeWaitPresenceSnapshot({
     required VelaNode that,
     required BigInt afterRevision,
@@ -1722,7 +2061,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 39,
+            funcId: 47,
             port: port_,
           );
         },
@@ -1756,7 +2095,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 40,
+            funcId: 48,
             port: port_,
           );
         },
@@ -1783,7 +2122,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 41)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 49)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_u_64,
@@ -1808,7 +2147,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 42,
+            funcId: 50,
             port: port_,
           );
         },
@@ -1835,7 +2174,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 43,
+            funcId: 51,
             port: port_,
           );
         },
@@ -1862,7 +2201,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 44,
+            funcId: 52,
             port: port_,
           );
         },
@@ -1887,7 +2226,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 45)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 53)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_u_64,
@@ -1910,7 +2249,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_bool(enabled, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 46)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 54)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -1939,7 +2278,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 47,
+            funcId: 55,
             port: port_,
           );
         },
@@ -1974,7 +2313,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 48,
+            funcId: 56,
             port: port_,
           );
         },
@@ -2007,7 +2346,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 49,
+            funcId: 57,
             port: port_,
           );
         },
@@ -2300,6 +2639,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<OutboxItem> dco_decode_list_outbox_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_outbox_item).toList();
+  }
+
+  @protected
   List<PeerPresenceSnapshot> dco_decode_list_peer_presence_snapshot(
     dynamic raw,
   ) {
@@ -2343,6 +2688,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_u_64(raw);
+  }
+
+  @protected
+  OutboxItem dco_decode_outbox_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
+    return OutboxItem(
+      id: dco_decode_String(arr[0]),
+      peerId: dco_decode_String(arr[1]),
+      name: dco_decode_String(arr[2]),
+      kind: dco_decode_String(arr[3]),
+      count: dco_decode_u_32(arr[4]),
+      size: dco_decode_u_64(arr[5]),
+      done: dco_decode_u_64(arr[6]),
+      createdMs: dco_decode_u_64(arr[7]),
+      status: dco_decode_String(arr[8]),
+      nextAttemptMs: dco_decode_opt_box_autoadd_u_64(arr[9]),
+      errorCode: dco_decode_opt_String(arr[10]),
+    );
+  }
+
+  @protected
+  OutboxSnapshot dco_decode_outbox_snapshot(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return OutboxSnapshot(
+      revision: dco_decode_u_64(arr[0]),
+      entries: dco_decode_list_outbox_item(arr[1]),
+    );
   }
 
   @protected
@@ -2731,6 +3109,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<OutboxItem> sse_decode_list_outbox_item(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <OutboxItem>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_outbox_item(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<PeerPresenceSnapshot> sse_decode_list_peer_presence_snapshot(
     SseDeserializer deserializer,
   ) {
@@ -2805,6 +3195,43 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     } else {
       return null;
     }
+  }
+
+  @protected
+  OutboxItem sse_decode_outbox_item(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_id = sse_decode_String(deserializer);
+    var var_peerId = sse_decode_String(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_kind = sse_decode_String(deserializer);
+    var var_count = sse_decode_u_32(deserializer);
+    var var_size = sse_decode_u_64(deserializer);
+    var var_done = sse_decode_u_64(deserializer);
+    var var_createdMs = sse_decode_u_64(deserializer);
+    var var_status = sse_decode_String(deserializer);
+    var var_nextAttemptMs = sse_decode_opt_box_autoadd_u_64(deserializer);
+    var var_errorCode = sse_decode_opt_String(deserializer);
+    return OutboxItem(
+      id: var_id,
+      peerId: var_peerId,
+      name: var_name,
+      kind: var_kind,
+      count: var_count,
+      size: var_size,
+      done: var_done,
+      createdMs: var_createdMs,
+      status: var_status,
+      nextAttemptMs: var_nextAttemptMs,
+      errorCode: var_errorCode,
+    );
+  }
+
+  @protected
+  OutboxSnapshot sse_decode_outbox_snapshot(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_revision = sse_decode_u_64(deserializer);
+    var var_entries = sse_decode_list_outbox_item(deserializer);
+    return OutboxSnapshot(revision: var_revision, entries: var_entries);
   }
 
   @protected
@@ -3195,6 +3622,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_outbox_item(
+    List<OutboxItem> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_outbox_item(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_peer_presence_snapshot(
     List<PeerPresenceSnapshot> self,
     SseSerializer serializer,
@@ -3271,6 +3710,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     if (self != null) {
       sse_encode_box_autoadd_u_64(self, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_outbox_item(OutboxItem self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.id, serializer);
+    sse_encode_String(self.peerId, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_String(self.kind, serializer);
+    sse_encode_u_32(self.count, serializer);
+    sse_encode_u_64(self.size, serializer);
+    sse_encode_u_64(self.done, serializer);
+    sse_encode_u_64(self.createdMs, serializer);
+    sse_encode_String(self.status, serializer);
+    sse_encode_opt_box_autoadd_u_64(self.nextAttemptMs, serializer);
+    sse_encode_opt_String(self.errorCode, serializer);
+  }
+
+  @protected
+  void sse_encode_outbox_snapshot(
+    OutboxSnapshot self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_64(self.revision, serializer);
+    sse_encode_list_outbox_item(self.entries, serializer);
   }
 
   @protected
@@ -3428,8 +3893,14 @@ class IncomingRequestImpl extends RustOpaque implements IncomingRequest {
   Future<void> declinePairConflict() => RustLib.instance.api
       .crateApiNodeIncomingRequestDeclinePairConflict(that: this);
 
+  Future<void> defer() =>
+      RustLib.instance.api.crateApiNodeIncomingRequestDefer(that: this);
+
   IncomingRequestInfo info() =>
       RustLib.instance.api.crateApiNodeIncomingRequestInfo(that: this);
+
+  bool previouslyAccepted() => RustLib.instance.api
+      .crateApiNodeIncomingRequestPreviouslyAccepted(that: this);
 
   Future<String> receiveFile({
     required String directory,
@@ -3533,6 +4004,18 @@ class TransferJobImpl extends RustOpaque implements TransferJob {
     peerId: peerId,
     paths: paths,
   );
+
+  /// Returns true only after a receipt. False means a private copy is queued.
+  Future<bool> submit({
+    required String peerId,
+    required List<String> paths,
+    required String kind,
+  }) => RustLib.instance.api.crateApiNodeTransferJobSubmit(
+    that: this,
+    peerId: peerId,
+    paths: paths,
+    kind: kind,
+  );
 }
 
 @sealed
@@ -3575,6 +4058,9 @@ class VelaNodeImpl extends RustOpaque implements VelaNode {
   Future<void> beginPairing({required String peerId}) => RustLib.instance.api
       .crateApiNodeVelaNodeBeginPairing(that: this, peerId: peerId);
 
+  Future<void> cancelDelivery({required String id}) => RustLib.instance.api
+      .crateApiNodeVelaNodeCancelDelivery(that: this, id: id);
+
   Future<DeviceInfo> checkPeer({required String peerId}) => RustLib.instance.api
       .crateApiNodeVelaNodeCheckPeer(that: this, peerId: peerId);
 
@@ -3589,6 +4075,11 @@ class VelaNodeImpl extends RustOpaque implements VelaNode {
   Future<void> close() =>
       RustLib.instance.api.crateApiNodeVelaNodeClose(that: this);
 
+  Future<void> configureDelivery({required String directory}) => RustLib
+      .instance
+      .api
+      .crateApiNodeVelaNodeConfigureDelivery(that: this, directory: directory);
+
   int diagnosticsConnectedRelayCount() => RustLib.instance.api
       .crateApiNodeVelaNodeDiagnosticsConnectedRelayCount(that: this);
 
@@ -3597,6 +4088,9 @@ class VelaNodeImpl extends RustOpaque implements VelaNode {
 
   int diagnosticsTotalRelayCount() => RustLib.instance.api
       .crateApiNodeVelaNodeDiagnosticsTotalRelayCount(that: this);
+
+  Future<void> dismissDelivery({required String id}) => RustLib.instance.api
+      .crateApiNodeVelaNodeDismissDelivery(that: this, id: id);
 
   /// Leave isolation and cancel the request, on success or failure.
   /// A successful handshake must first be persisted and synced with `replace_trusted_peers`.
@@ -3621,6 +4115,9 @@ class VelaNodeImpl extends RustOpaque implements VelaNode {
       .instance
       .api
       .crateApiNodeVelaNodeReplaceTrustedPeers(that: this, trusted: trusted);
+
+  Future<void> retryDelivery({required String id}) => RustLib.instance.api
+      .crateApiNodeVelaNodeRetryDelivery(that: this, id: id);
 
   Future<bool> revokeIfUnpaired({required String peerId}) => RustLib
       .instance
@@ -3649,6 +4146,11 @@ class VelaNodeImpl extends RustOpaque implements VelaNode {
     background: background,
     sleeping: sleeping,
   );
+
+  Future<OutboxSnapshot> waitOutbox({required BigInt afterRevision}) => RustLib
+      .instance
+      .api
+      .crateApiNodeVelaNodeWaitOutbox(that: this, afterRevision: afterRevision);
 
   Future<PresenceSnapshot> waitPresenceSnapshot({
     required BigInt afterRevision,

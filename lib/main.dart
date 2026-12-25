@@ -27,6 +27,8 @@ import 'l10n/generated/app_localizations.dart';
 import 'peer_state.dart';
 import 'app_runtime.dart';
 import 'node_activity.dart';
+import 'outbox.dart';
+import 'outbox_page.dart';
 import 'presence_controller.dart';
 import 'content_kind.dart';
 import 'transfer_failure.dart';
@@ -359,6 +361,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool get presenceVisible =>
       isPresenceVisible(presenceLifecycle, windowHidden: presenceWindowHidden);
   final _nodeActivity = NodeActivity();
+  final _outbox = OutboxController();
+  int _pendingCount = 0;
+  bool _sendingQueued = false;
+
+  void _outboxChanged() {
+    if (disposed || !mounted) return;
+    if (_pendingCount == _outbox.pendingCount &&
+        _sendingQueued == _outbox.sending) {
+      return;
+    }
+    setState(() {
+      _pendingCount = _outbox.pendingCount;
+      _sendingQueued = _outbox.sending;
+    });
+    _workChanged();
+  }
+
+  void _detachNode() {
+    _outbox.detach();
+    presenceController.reset();
+  }
+
   bool _receiveSleeping = false;
   int _receivePolicyRevision = 0;
 
@@ -530,7 +554,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     closingForUpdate = true;
     shuttingDown = true;
     startupRetry?.cancel();
-    presenceController.reset();
+    _detachNode();
     try {
       await runtime.close();
     } catch (_) {
@@ -602,6 +626,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     updates.addListener(_updatesChanged);
     unawaited(updates.start());
     presenceController.addListener(_presenceChanged);
+    _outbox.addListener(_outboxChanged);
     WidgetsBinding.instance.addObserver(this);
     if (Platform.isAndroid ||
         Platform.isMacOS ||
@@ -656,7 +681,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 'Could not stop background receiving: ${e.runtimeType}',
               );
             }
-            presenceController.reset();
+            _detachNode();
             await runtime.close();
             _recordDiagnosticEvent(
               'shutdownComplete',
@@ -1591,6 +1616,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             : null;
       });
       presenceController.attach(pairedDevices!);
+      _outbox.attach(n);
       _recordDiagnostic('startup_complete_done');
       _recordDiagnostic('ready');
       startupFailures = 0;
@@ -1827,7 +1853,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               changingRelay ||
               shuttingDown ||
               updates.installing) {
-            unawaited(offer.decline());
+            unawaited(offer.defer());
             continue;
           }
           if (Platform.isAndroid &&
@@ -1836,7 +1862,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 widget.profile,
               ) &&
               await backgroundChannel.invokeMethod<bool>('isVisible') != true) {
-            unawaited(offer.decline());
+            unawaited(offer.defer());
             continue;
           }
           final info = offer.info();
@@ -1848,7 +1874,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             _workChanged();
             offers.add((offer: offer, info: info));
           } else {
-            unawaited(offer.decline());
+            unawaited(offer.defer());
           }
         }
       } catch (e) {
@@ -1861,7 +1887,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             !shuttingDown &&
             !updates.installing) {
           _showStartupFailure(e);
-          presenceController.reset();
+          _detachNode();
           try {
             await runtime.close();
             if (await _backgroundReceivingEnabled()) _scheduleStartupRetry();
@@ -1941,7 +1967,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         );
         if (!currentNode()) return;
         if (windowVisible == false) {
-          await offer.decline();
+          await offer.defer();
           return;
         }
       }
@@ -1953,7 +1979,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           devices.state.containsDevice(sender) &&
           devices.isCurrentPairingRevision(sender, pairingRevision);
       if (!stillAuthorized()) {
-        await offer.decline();
+        await offer.defer();
         return;
       }
       unawaited(presenceController.readCurrentSnapshot());
@@ -1969,7 +1995,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _ => info.name,
       };
       final autoAccept =
-          prefs?.getBool('auto_accept_${widget.profile}') ?? false;
+          offer.previouslyAccepted() ||
+          (prefs?.getBool('auto_accept_${widget.profile}') ?? false);
       final visibilityRevision = windowVisibilityRevision;
       final observedVisibility = Platform.isAndroid || DesktopPlatform.isDesktop
           ? await backgroundChannel.invokeMethod<bool>('isVisible')
@@ -2020,7 +2047,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
       if (!currentNode()) return;
       if (!stillAuthorized()) {
-        await offer.decline();
+        await offer.defer();
         return;
       }
       final receivingJob = _beginTransfer(
@@ -3256,6 +3283,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         'online' => chinese ? '$peerName 已连接' : '$peerName connected',
         'offline' => chinese ? '$peerName 暂时无法连接' : '$peerName is unavailable',
         'sent' => chinese ? '$peerName：发送完成' : '$peerName: sent',
+        'queued' => t.queuedFor(peerName),
         'sendFailed' => chinese ? '$peerName：发送失败' : '$peerName: send failed',
         'sendUnknown' =>
           chinese ? '$peerName：发送结果未知' : '$peerName: send result unknown',
@@ -3470,6 +3498,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   bool get canRestartNode =>
       !changingRelay &&
+      !_sendingQueued &&
       !contentOperationActive &&
       activeSendOperations == 0 &&
       !outgoingPairingUiActive &&
@@ -3504,7 +3533,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     await startup;
     if (!mounted || shuttingDown) return;
     _setNodeStatus('starting');
-    presenceController.reset();
+    _detachNode();
     final closing = runtime.close();
     setState(() {});
     await closing;
@@ -4238,6 +4267,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     DiagnosticOperation? sendDiagnostic;
     TransferJob? sendingJob;
     var sendCompleted = false;
+    var delivered = false;
     var declined = false;
     var resultUnknown = false;
     String? resultMessage;
@@ -4278,29 +4308,27 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       });
       transferStarted = true;
       sendDiagnostic = _beginDiagnosticOperation('sendStarted', peer: id);
-      if (content.paths.length > 1) {
-        await sendingJob.sendFiles(peerId: id, paths: content.paths);
-      } else {
-        await sendingJob.sendFile(
-          peerId: id,
-          path: path,
-          kind: content.kind.wireName,
-        );
-      }
+      delivered = await sendingJob.submit(
+        peerId: id,
+        paths: content.paths,
+        kind: content.paths.length > 1
+            ? TransferKind.batch.wireName
+            : content.kind.wireName,
+      );
       if (serviceRequest != null) _confirmedServiceJob = null;
       sendCompleted = true;
       _recordDiagnosticEvent(
-        'sent',
+        delivered ? 'sent' : 'queued',
         peer: id,
         operation: sendDiagnostic,
         count: content.paths.length,
       );
       if (mounted) {
-        final message = t.sentTo(name);
+        final message = delivered ? t.sentTo(name) : t.queuedFor(name);
         setState(() {
-          hasTransferred = true;
+          hasTransferred = delivered;
           activity = message;
-          _showSendReceipt(message, content, sent: true);
+          _showSendReceipt(message, content, sent: delivered);
           if (identical(pendingShare, share)) pendingShare = null;
         });
         unawaited(presenceController.readCurrentSnapshot());
@@ -4363,7 +4391,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _workChanged();
       if (!sendCompleted) sendingJob?.cancel();
       if (identical(activeTransfer, sendingJob)) activeTransfer = null;
-      if (sendCompleted) {
+      if (delivered) {
         _updateDesktopStatus('transferCompleted', false);
       } else if (transferStarted) {
         _setTransferring(false);
@@ -4391,7 +4419,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           });
         }
         if (transferStarted || confirmedShare) {
-          _finishSystemTransfer(resultMessage, completed: sendCompleted);
+          _finishSystemTransfer(resultMessage, completed: delivered);
         }
         if (resultMessage != null) {
           if (!sendCompleted) onFailure?.call(resultMessage);
@@ -4541,6 +4569,34 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
+  void _showOutbox() {
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => OutboxPage(
+          controller: _outbox,
+          peerName: (id) =>
+              peers.containsKey(id) ? _sendDeviceName(id) : t.device,
+        ),
+      ),
+    );
+  }
+
+  HomeToolbarAction get _outboxAction => HomeToolbarAction(
+    'outbox',
+    _pendingCount == 0 ? t.outbox : t.queuedCount(_pendingCount),
+    Icons.outbox_outlined,
+    _showOutbox,
+    key: const ValueKey('outbox'),
+    buttonIcon: _pendingCount == 0
+        ? null
+        : Badge.count(
+            count: _pendingCount,
+            child: const Icon(Icons.outbox_outlined),
+          ),
+  );
+
   void _showHistory({String? batchId}) {
     ScaffoldMessenger.of(context).removeCurrentSnackBar();
     Navigator.push(
@@ -4672,6 +4728,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     startupRetry?.cancel();
     presenceController.removeListener(_presenceChanged);
     presenceController.dispose();
+    _outbox.dispose();
     disposed = true;
     if (_failedSend?.retry.take() case final session?) {
       unawaited(_releaseSendSession(session));
@@ -4730,6 +4787,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 key: const ValueKey('add-device'),
               ),
         actions: [
+          if (node != null && _pendingCount > 0) _outboxAction,
           if (peers.isNotEmpty) ...[
             HomeToolbarAction(
               'refresh',
@@ -4785,6 +4843,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               _showHistory,
               key: const ValueKey('transfer-history'),
             ),
+          if (node != null && _pendingCount == 0) _outboxAction,
         ],
         onSettings: node == null ? null : _showSettings,
       );

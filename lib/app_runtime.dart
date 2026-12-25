@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'paired_devices.dart';
@@ -193,6 +194,12 @@ class AppRuntime {
             )
           : await startNode(secret: secret);
       openingNode = node;
+      completed();
+      entering('delivery');
+      final support = await getApplicationSupportDirectory();
+      await node.configureDelivery(
+        directory: '${support.path}/VelaDelivery/$profile',
+      );
       completed();
       entering('trust');
       await node.replaceTrustedPeers(trusted: state.deviceIds.toList());

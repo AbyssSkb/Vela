@@ -3,7 +3,7 @@ use crate::content_kind::ContentKind;
 use crate::protocol::RequestHeader;
 use anyhow::{bail, Result};
 
-pub(super) fn valid_file_name(name: &str) -> bool {
+pub(crate) fn valid_file_name(name: &str) -> bool {
     let valid =
         !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', '\0']);
     #[cfg(windows)]
@@ -48,7 +48,8 @@ impl Request {
             {
                 bail!("invalid batch transfer")
             }
-        } else if !valid_file_name(&header.name)
+        } else if !header.files.is_empty()
+            || !valid_file_name(&header.name)
             || (kind == ContentKind::TypedText && header.size > 1024 * 1024)
         {
             bail!("invalid transfer information")

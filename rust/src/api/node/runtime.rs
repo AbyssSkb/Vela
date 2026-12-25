@@ -1,6 +1,7 @@
 use super::network::{run_network_change_worker, spawn_home_relay_diagnostics};
 use super::{DeviceInfo, IncomingRequest, Request, VelaNode};
-use crate::protocol::{alpn, RequestHeader, MAX_HEADER};
+use crate::inbox::Admission;
+use crate::protocol::{alpn, delivery, DeliveryHeader, MAX_HEADER};
 use crate::trust::{begin_incoming_pair, TrustState, TrustStatus};
 use anyhow::{anyhow, Result};
 use iroh::endpoint::presets;
@@ -54,6 +55,8 @@ pub(super) fn start_node_with_endpoint(
     power: super::relay::RelayPower,
 ) -> VelaNode {
     let power = Arc::new(power);
+    let delivery: super::delivery::Slot = Arc::default();
+    let listener_delivery = delivery.clone();
     let trust = Arc::new(RwLock::new(TrustState::default()));
     let device_info = Arc::new(RwLock::new(None::<DeviceInfo>));
     let (offer_tx, incoming_requests) = mpsc::channel(32);
@@ -111,6 +114,7 @@ pub(super) fn start_node_with_endpoint(
             let presence_manager = listener_manager.clone();
             let device_info = listener_info.clone();
             let offer_tx = offer_tx.clone();
+            let delivery = listener_delivery.clone();
             tokio::spawn(async move {
                 let permit = permit;
                 let Ok(connecting) = incoming.accept() else {
@@ -149,6 +153,11 @@ pub(super) fn start_node_with_endpoint(
                             None
                         }
                     };
+                    if registered.is_some() {
+                        if let Some(queue) = delivery.get() {
+                            queue.reachable(Some(&sender)).await;
+                        }
+                    }
                     presence_manager
                         .respond(&conn, &sender, &device_info, registered)
                         .await;
@@ -178,7 +187,7 @@ pub(super) fn start_node_with_endpoint(
                     Some(session)
                 };
                 let _permit = permit;
-                let (send, mut recv) = match tokio::time::timeout(
+                let (mut send, mut recv) = match tokio::time::timeout(
                     std::time::Duration::from_secs(15),
                     conn.accept_bi(),
                 )
@@ -205,13 +214,56 @@ pub(super) fn start_node_with_endpoint(
                 ) {
                     return;
                 }
-                let offer: RequestHeader = match serde_json::from_slice(&buf) {
-                    Ok(offer) => offer,
-                    Err(_) => return,
+                let Ok(offer) = serde_json::from_slice::<DeliveryHeader>(&buf) else {
+                    return;
                 };
-                let request = match Request::from_header(offer, pairing) {
-                    Ok(request) => request,
-                    Err(_) => return,
+                let claim = match offer.delivery {
+                    Some(_) if pairing => return,
+                    Some(tag) if delivery.get().is_some() || tag.known => {
+                        let Ok(request) = Request::from_header(offer.header.clone(), false) else {
+                            return;
+                        };
+                        let admission = if let Some(queue) = delivery.get() {
+                            let state = trust.read().await;
+                            if !session
+                                .as_ref()
+                                .is_some_and(|session| state.is_current(&sender, session))
+                            {
+                                return;
+                            }
+                            queue.admit(&sender, &offer.header, &tag).await
+                        } else {
+                            Admission::Reply(delivery::UNKNOWN)
+                        };
+                        match admission {
+                            Admission::Reply(response) => {
+                                if send.write_all(&[response]).await.is_ok()
+                                    && send.finish().is_ok()
+                                {
+                                    let _ = tokio::time::timeout(
+                                        std::time::Duration::from_secs(5),
+                                        send.stopped(),
+                                    )
+                                    .await;
+                                }
+                                return;
+                            }
+                            Admission::Offer(claim) => {
+                                claim.bind(&conn);
+                                Some((claim, request))
+                            }
+                        }
+                    }
+                    _ => None,
+                };
+                let (delivery_claim, request) = match claim {
+                    Some((claim, request)) => (Some(claim), request),
+                    None => {
+                        let Ok(request) = Request::from_header(offer.header, pairing) else {
+                            return;
+                        };
+                        (None, request)
+                    }
                 };
                 let pairing_guard = if pairing {
                     let guard = begin_incoming_pair(
@@ -222,6 +274,13 @@ pub(super) fn start_node_with_endpoint(
                     )
                     .await;
                     presence_manager.reconcile_trusted_peers().await;
+                    if let Some(queue) = delivery.get() {
+                        if queue.forget(&sender).await.is_err() {
+                            guard.release().await;
+                            conn.close(0u32.into(), b"pairing unavailable");
+                            return;
+                        }
+                    }
                     Some(guard)
                 } else {
                     None
@@ -230,6 +289,7 @@ pub(super) fn start_node_with_endpoint(
                 let failed_guard = pairing_guard.clone();
                 if offer_tx
                     .try_send(IncomingRequest {
+                        delivery: delivery_claim,
                         _connection: conn,
                         send: Mutex::new(Some(send)),
                         recv: Mutex::new(Some(recv)),
@@ -250,6 +310,7 @@ pub(super) fn start_node_with_endpoint(
         }
     });
     VelaNode {
+        delivery,
         power,
         presence,
         endpoint,

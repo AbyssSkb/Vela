@@ -577,6 +577,91 @@ class AppLocalizationsEn extends AppLocalizations {
   String get relayConnection => 'Relay';
 
   @override
+  String get outbox => 'Outbox';
+
+  @override
+  String queuedFor(String name) {
+    return 'Queued for $name';
+  }
+
+  @override
+  String queuedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count pending transfers',
+      one: '1 pending transfer',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get outboxEmpty => 'Your outbox is empty';
+
+  @override
+  String get outboxHint =>
+      'Pending transfers survive restarts. Vela keeps a private copy on this device, including text and clipboard items, for up to 7 days or until you cancel. Both devices must be running Vela and able to reach each other.';
+
+  @override
+  String outboxRecipient(String name) {
+    return 'To $name';
+  }
+
+  @override
+  String get outboxClipboardFile => 'Clipboard file';
+
+  @override
+  String get outboxWaiting => 'Waiting to send';
+
+  @override
+  String get outboxSending => 'Sending';
+
+  @override
+  String get outboxConfirming => 'Waiting for receipt';
+
+  @override
+  String get outboxDelivered => 'Delivered · Receipt confirmed';
+
+  @override
+  String get outboxDeclined => 'Declined';
+
+  @override
+  String get outboxExpired => 'Expired';
+
+  @override
+  String get outboxUnknown => 'Delivery unconfirmed';
+
+  @override
+  String get outboxReselect => 'Select the content again to send it.';
+
+  @override
+  String outboxAdded(String time) {
+    return 'Added $time';
+  }
+
+  @override
+  String outboxNextAttempt(String time) {
+    return 'Retry scheduled for $time';
+  }
+
+  @override
+  String get outboxRetryNow => 'Retry now';
+
+  @override
+  String get outboxRefreshFailed =>
+      'Couldn’t refresh the outbox. Transfer status may be out of date.';
+
+  @override
+  String get outboxCancelFailed =>
+      'Couldn’t cancel. Check the transfer status and try again.';
+
+  @override
+  String get outboxRetryFailed => 'Couldn’t start a retry. Try again later.';
+
+  @override
+  String get outboxDismissFailed => 'Couldn’t remove the record. Try again.';
+
+  @override
   String get transferHistory => 'Received';
 
   @override

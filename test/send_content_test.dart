@@ -26,6 +26,7 @@ class RecordingNode extends fakes.FakeNode {
   String? nextFailure;
   TransferProgress? currentProgress;
   bool cancelCompletesSend = false;
+  bool queued = false;
   int cancelCalls = 0;
   @override
   TransferJob newTransferJob() => RecordingTransferJob(this);
@@ -47,11 +48,12 @@ class RecordingTransferJob extends fakes.FakeTransferJob {
   }
 
   @override
-  Future<void> sendFile({
+  Future<bool> submit({
     required String peerId,
-    required String path,
+    required List<String> paths,
     required String kind,
   }) async {
+    final path = paths.first;
     node.attemptedPath = path;
     await node.sendGate?.future;
     if (node.nextFailure case final failure?) {
@@ -62,6 +64,7 @@ class RecordingTransferJob extends fakes.FakeTransferJob {
     node.sentPeer = peerId;
     node.sentKind = kind;
     node.sentName = File(path).uri.pathSegments.last;
+    return !node.queued;
   }
 }
 
@@ -541,6 +544,43 @@ void main() {
           await waitForSend(tester);
           expect(node.sentText, 'Check before retry');
           expect(prepared.existsSync(), isFalse);
+        },
+      );
+    },
+  );
+
+  testWidgets(
+    'offline handoff releases the original without claiming delivery',
+    (tester) async {
+      final node = RecordingNode()..queued = true;
+      await withHomeTestEnvironment(
+        tester,
+        devices: onlyPhone,
+        api: fakes.FakeRustApi(node),
+        run: (_) async {
+          await openHome(tester);
+          await tester.tap(find.byKey(const ValueKey('send-text')));
+          await tester.pumpAndSettle();
+          await tester.enterText(find.byType(TextField), 'Save for later');
+          await tester.pump();
+          await tester.tap(
+            find.widgetWithText(FilledButton, 'Choose recipient'),
+          );
+          await choosePhone(tester);
+          final receipt = find.descendant(
+            of: find.byKey(const ValueKey('send-receipt')),
+            matching: find.text('Queued for Phone'),
+          );
+          await waitForHome(tester, () => receipt.evaluate().isNotEmpty);
+          expect(File(node.attemptedPath!).existsSync(), isFalse);
+          expect(receipt, findsOneWidget);
+          expect(find.text('Sent to Phone'), findsNothing);
+          expect(find.byKey(const ValueKey('retry-send')), findsNothing);
+          expect(node.cancelCalls, 0);
+          expect(
+            find.byKey(const ValueKey('send-text')).hitTestable(),
+            findsOneWidget,
+          );
         },
       );
     },

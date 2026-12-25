@@ -146,6 +146,20 @@ class FakeNode implements VelaNode {
   final Completer<void>? enableGate;
   final enableStarted = Completer<void>();
   final pendingOffer = Completer<IncomingRequest>();
+  final _outboxClosed = Completer<void>();
+
+  @override
+  Future<void> configureDelivery({required String directory}) async {}
+
+  @override
+  Future<OutboxSnapshot> waitOutbox({required BigInt afterRevision}) async {
+    if (afterRevision == BigInt.zero) {
+      return OutboxSnapshot(revision: BigInt.one, entries: const []);
+    }
+    await _outboxClosed.future;
+    throw StateError('closed');
+  }
+
   final fresh = Completer<DeviceInfo>();
   final freshCalls = <Completer<DeviceInfo>>[];
   var closed = false;
@@ -292,6 +306,7 @@ class FakeNode implements VelaNode {
   @override
   Future<void> close() async {
     closed = true;
+    if (!_outboxClosed.isCompleted) _outboxClosed.complete();
     if (!change.isCompleted) change.complete();
     if (!releaseWatch.isCompleted) releaseWatch.complete();
   }
@@ -302,6 +317,12 @@ class FakeNode implements VelaNode {
 
 class FakeTransferJob implements TransferJob {
   @override
+  Future<bool> submit({
+    required String peerId,
+    required List<String> paths,
+    required String kind,
+  }) async => true;
+  @override
   void cancel() {}
   @override
   TransferProgress progress() => TransferProgress(
@@ -310,17 +331,6 @@ class FakeTransferJob implements TransferJob {
     path: '',
     udpBytesSent: BigInt.zero,
   );
-  @override
-  Future<void> sendFile({
-    required String peerId,
-    required String path,
-    required String kind,
-  }) async {}
-  @override
-  Future<void> sendFiles({
-    required String peerId,
-    required List<String> paths,
-  }) async {}
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

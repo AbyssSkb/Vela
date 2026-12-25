@@ -17,11 +17,11 @@ import 'package:vela/transfer_history_store.dart';
 import 'support/fakes.dart';
 
 class UnstartedOffer implements IncomingRequest {
-  var declines = 0;
+  var deferrals = 0;
 
   @override
-  Future<void> decline() async {
-    declines++;
+  Future<void> defer() async {
+    deferrals++;
   }
 
   @override
@@ -291,7 +291,7 @@ void main() {
     },
   );
 
-  test('full recovery metadata declines an offer before transport without deleting retained data', () async {
+  test('full recovery metadata defers an offer before transport without deleting retained data', () async {
     final journal = await intent();
     final paths = await commitTransport(journal);
     final root = await ReceiveJournal.root(profile);
@@ -319,7 +319,7 @@ void main() {
       ),
       throwsA(isA<ReceiveRecoveryLimitExceeded>()),
     );
-    expect(offer.declines, 1);
+    expect(offer.deferrals, 1);
     for (final path in paths) expect(await File(path).exists(), isTrue);
     expect((await root.list().toList()).length, ReceiveJournal.maxPending);
     expect(await recover(), (recovered: 1, savedPrivately: true, failed: true));
