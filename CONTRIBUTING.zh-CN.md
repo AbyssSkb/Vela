@@ -78,7 +78,7 @@ flutter test --no-pub test/app_runtime_test.dart test/incoming_requests_test.dar
 cargo test --locked --manifest-path rust/Cargo.toml --lib api::node::tests::deliveries::
 ```
 
-如需比较 `iroh-blobs` 的存储和重启续传行为，可运行 `cargo run --locked --manifest-path rust/Cargo.toml --features transport-probe --example transport_probe`。这项 4 MiB 本机回环实验不属于正式传输协议，日常测试不需要运行。
+如需比较 `iroh-blobs` 的存储和重启续传行为，可运行 `cargo run --locked --manifest-path rust/Cargo.toml --features transport-probe --example transport_probe`。这项可选的 4 MiB 本机回环实验不属于正式传输协议。它的文件存储使用 [Android 的 `syncfs`](https://android.googlesource.com/platform/bionic/+/android-15.0.0_r1/libc/include/unistd.h#280)，最低要求 API 28。模拟器将其作为独立程序运行，APK 仍支持 API 24。
 
 Android 联调优先用本地模拟器：`flutter emulators` 列出模拟器，`flutter emulators --launch EMULATOR_ID` 启动，`flutter devices` 确认设备，再用 `flutter run -d DEVICE_ID` 调试。保持会话，按 `r` 热重载。涉及系统分享、休眠、后台接收、更新或网络时，记录实际设备检查结果。模拟器不能证明真机耗电或厂商休眠行为。`test_driver/` 中的双实例驱动可能修改系统剪贴板。
 

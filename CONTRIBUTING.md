@@ -78,7 +78,7 @@ flutter test --no-pub test/app_runtime_test.dart test/incoming_requests_test.dar
 cargo test --locked --manifest-path rust/Cargo.toml --lib api::node::tests::deliveries::
 ```
 
-To compare `iroh-blobs` storage and restart behavior, run `cargo run --locked --manifest-path rust/Cargo.toml --features transport-probe --example transport_probe`. This optional 4 MiB loopback experiment is not the production protocol or a prerequisite for testing Vela.
+To compare `iroh-blobs` storage and restart behavior, run `cargo run --locked --manifest-path rust/Cargo.toml --features transport-probe --example transport_probe`. This optional 4 MiB loopback experiment is not the production protocol. Its file store calls [Android's `syncfs`](https://android.googlesource.com/platform/bionic/+/android-15.0.0_r1/libc/include/unistd.h#280), which requires API 28. The emulator runs it as a separate executable; the APK still supports API 24.
 
 For Android integration, use `flutter emulators`, `flutter emulators --launch EMULATOR_ID`, then `flutter devices` and `flutter run -d DEVICE_ID`. Reuse the debug session with `r` for hot reload. Record actual device checks for sharing, sleep, background receiving, updates and networking. An emulator cannot establish real battery drain or OEM sleep behavior. Two-instance drivers in `test_driver/` can change the system clipboard.
 
