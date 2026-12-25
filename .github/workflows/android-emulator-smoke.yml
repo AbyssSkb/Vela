@@ -82,8 +82,10 @@ jobs:
           ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
           test -d "$ndk"
           tools="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          export CC_x86_64_linux_android="$tools/x86_64-linux-android24-clang"
-          export CXX_x86_64_linux_android="$tools/x86_64-linux-android24-clang++"
+          # Only the standalone FsStore probe needs bionic's syncfs (API 28).
+          # The installed Vela APK keeps Flutter's API 24 minimum.
+          export CC_x86_64_linux_android="$tools/x86_64-linux-android28-clang"
+          export CXX_x86_64_linux_android="$tools/x86_64-linux-android28-clang++"
           export AR_x86_64_linux_android="$tools/llvm-ar"
           export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$CC_x86_64_linux_android"
           cargo +1.98.1 build --manifest-path rust/Cargo.toml --locked --target x86_64-linux-android \
