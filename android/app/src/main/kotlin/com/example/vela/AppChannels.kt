@@ -174,6 +174,10 @@ class AppChannels(private val context: VelaApplication) {
                     result.error("background", error.message, null)
                 }
             }
+            "receiveActive" -> {
+                ReceivingService.receiveActive(call.arguments<Boolean>() == true)
+                result.success(null)
+            }
             "setNotificationPreference" -> {
                 val category = call.argument<String>("category")
                 val enabled = call.argument<Boolean>("enabled")

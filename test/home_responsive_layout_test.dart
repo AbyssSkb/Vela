@@ -25,7 +25,7 @@ void main() {
       devices: PeerState(peers: {fakes.peerId: 'Phone'}),
       api: fakes.FakeRustApi(fakes.FakeNode()),
       run: (_) async {
-        tester.view.physicalSize = const Size(390, 480);
+        tester.view.physicalSize = const Size(320, 640);
         SharedPreferences.setMockInitialValues({
           'background_receive_test': true,
         });
@@ -74,7 +74,10 @@ void main() {
           of: availability,
           matching: find.byKey(const ValueKey('activity-notice')),
         );
-        expect(tester.getBottomLeft(notice).dy, 480);
+        expect(
+          tester.getBottomLeft(notice).dy,
+          tester.view.physicalSize.height,
+        );
         expect(asked, isFalse);
         final action = find.byKey(
           const ValueKey('incoming-notification-action'),
@@ -86,6 +89,10 @@ void main() {
         expect(asked, isTrue);
         expect(opened, isEmpty);
         expect(denied, findsOneWidget);
+        expect(
+          tester.renderObject<RenderParagraph>(denied).didExceedMaxLines,
+          isFalse,
+        );
         await tester.tap(action);
         await waitForHome(tester, () => opened.isNotEmpty);
         expect(opened, ['notification_app']);

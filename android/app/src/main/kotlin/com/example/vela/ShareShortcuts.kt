@@ -30,6 +30,10 @@ internal data class ShareDevice(
 private fun shareTargets(context: Context) =
     context.getSharedPreferences("share_targets", Context.MODE_PRIVATE)
 
+// Available before the headless Dart node has reloaded its pairing state.
+internal fun hasPublishedShareTargets(context: Context): Boolean =
+    shareTargets(context).getString("devices", "[]") != "[]"
+
 internal fun shareDevices(context: Context): List<ShareDevice> =
     runCatching {
         val stored = JSONArray(shareTargets(context).getString("devices", "[]"))
@@ -64,6 +68,7 @@ internal fun publishShareShortcuts(context: Context, metadata: Map<String, Map<S
         }
         shareTargets(context).edit().putString("devices", stored.toString()).apply()
     }
+    ReceivingService.peersPublished(devices.isNotEmpty())
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
     val manager = context.getSystemService(ShortcutManager::class.java)
     val targets = devices.take(manager.maxShortcutCountPerActivity)

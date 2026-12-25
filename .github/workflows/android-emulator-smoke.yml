@@ -141,7 +141,7 @@ jobs:
           if [[ -n "$ACCEPTANCE_SHA" ]]; then
             timeout --kill-after=5s 12m python3 -u tool/release/android_receive_acceptance.py "${packages[0]}" \
               rust/target/debug/examples/android_receive_peer "$RUNNER_TEMP/receive-evidence"
-            printf '%s\n' 'Passed: real paired transfers after deny, allow, and automatic receive; verified downloaded bytes and incoming-channel recovery. See evidence for the three wake-lock observations.' >> "$GITHUB_STEP_SUMMARY"
+            printf '%s\n' 'Passed: denied and allowed requests, automatic receipt after first unlock without opening Vela, saved-file hashes, and single-channel recovery. Evidence includes the default battery settings screen and receiving wake locks while idle, locked, transferring and after saving.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           python3 tool/release/android_emulator_smoke.py "${packages[0]}"

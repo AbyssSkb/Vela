@@ -1451,7 +1451,7 @@ abstract class AppLocalizations {
   /// No description provided for @backgroundBatteryLimitsLockedReceiving.
   ///
   /// In en, this message translates to:
-  /// **'Battery optimization can interrupt receiving while locked'**
+  /// **'Try an exemption only if requests stop arriving while the screen is locked. It can use more battery.'**
   String get backgroundBatteryLimitsLockedReceiving;
 
   /// No description provided for @backgroundSettingsOpenFailed.
@@ -1463,7 +1463,7 @@ abstract class AppLocalizations {
   /// No description provided for @backgroundCheckBattery.
   ///
   /// In en, this message translates to:
-  /// **'Check battery settings'**
+  /// **'Android restricts background use'**
   String get backgroundCheckBattery;
 
   /// No description provided for @backgroundServiceReady.
@@ -1532,16 +1532,34 @@ abstract class AppLocalizations {
   /// **'System background restrictions'**
   String get backgroundRestricted;
 
-  /// No description provided for @backgroundBatteryManagement.
+  /// No description provided for @backgroundColorOsHint.
   ///
   /// In en, this message translates to:
-  /// **'Battery usage and auto-start'**
-  String get backgroundBatteryManagement;
+  /// **'Check background activity under Battery usage. Check Auto launch if receiving stops after a restart.'**
+  String get backgroundColorOsHint;
+
+  /// No description provided for @backgroundHyperOsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'For screen lock, check Battery saver. After a restart, check Settings → Apps → Permissions → Background autostart.'**
+  String get backgroundHyperOsHint;
+
+  /// No description provided for @backgroundGalaxySettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Background usage limits'**
+  String get backgroundGalaxySettings;
+
+  /// No description provided for @backgroundGalaxyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Check Sleeping apps and Never sleeping apps under Battery → Background usage limits.'**
+  String get backgroundGalaxyHint;
 
   /// No description provided for @backgroundBatteryHint.
   ///
   /// In en, this message translates to:
-  /// **'If the device frequently goes offline, allow unrestricted battery use in system settings.'**
+  /// **'Open app settings to review the background battery restriction.'**
   String get backgroundBatteryHint;
 
   /// No description provided for @backgroundVendorGuide.
@@ -1892,11 +1910,17 @@ abstract class AppLocalizations {
   /// **'Low Power Standby restricts network access while locked'**
   String get backgroundLowPowerStandbyRestricted;
 
-  /// No description provided for @backgroundAutoStart.
+  /// No description provided for @backgroundAfterRestart.
   ///
   /// In en, this message translates to:
-  /// **'Auto-start settings'**
-  String get backgroundAutoStart;
+  /// **'Receiving after a restart'**
+  String get backgroundAfterRestart;
+
+  /// No description provided for @backgroundRestartHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlock the phone once after restarting. If you force-stopped Vela, open it again.'**
+  String get backgroundRestartHint;
 
   /// No description provided for @backgroundLogin.
   ///

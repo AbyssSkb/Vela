@@ -82,13 +82,15 @@ Android 13 及以上版本配对后，点首页的「允许提醒」，可在通
 
 在 Windows 和 Linux 上，退出 Vela 或系统结束会话时，Vela 会尝试停止当前操作并关闭连接，不会无限等待无响应的应用。系统关机可能在清理完成前结束进程；Linux 退出登录和唤醒事件还依赖桌面会话管理器与系统总线。
 
-**ColorOS** 从 Vela 的「后台接收 → 耗电管理与自启动」打开应用详情。依次进入「耗电管理 → 耗电行为控制」，选择「完全允许后台行为」。部分版本显示为「允许后台活动」开关。需要重启后恢复接收时，再开启「允许应用自启动」。Vela 的「电池优化豁免」只显示 Android 的 Doze 豁免状态，耗电行为控制由 ColorOS 单独管理。 [ColorOS 设置实录](https://gsxnj.cn/help/android/background-running-oppo/#设置后台运行) · [Don’t Kill My App 的 OPPO 指南](https://dontkillmyapp.com/oppo)
+Android 先保留默认电池设置。在 Vela 内收一份文件，再退回桌面收一份。如果只有较长时间锁屏才中断，再试「电池优化豁免」。它影响 Android 的 Doze，可能增加耗电，也不代表厂商已允许后台活动。
 
-**澎湃 OS** 检查 Vela 的「后台自启动」和应用省电设置里的「无限制」。**One UI** 检查「从不自动休眠的应用」列表。菜单名称和位置随系统版本变化。 [澎湃 OS 自启动](https://dev.mi.com/xiaomihyperos/documentation/detail?pId=1624) · [澎湃 OS 电池设置](https://www.mi.com/global/support/faq/details/KA-538010/) · [三星应用管理](https://developer.samsung.com/mobile/app-management.html)
+**ColorOS** 从「后台接收 → 打开应用设置」进入 Vela 应用详情。锁屏收不到时，检查「耗电管理 → 允许后台活动」；只有重启后收不到时，再查「允许应用自启动」。菜单名称随固件变化。 [ColorOS 设置实录](https://gsxnj.cn/help/android/background-running-oppo/#设置后台运行)
+
+**澎湃 OS** 锁屏时检查应用省电策略；重启后检查「设置 → 应用 → 权限 → 后台自启动」。**One UI** 的「后台使用限制」在支持的机型上打开三星的从不休眠名单；若不支持，可在系统设置的「电池 → 后台使用限制」中查找。Vela 不能确认这些厂商选项是否开启。 [小米自启动说明](https://www.mi.com/global/support/faq/details/KA-507611/) · [三星应用管理](https://developer.samsung.com/mobile/app-management.html)
 
 验证重启后能否接收时，请先重启并解锁手机，再从已配对设备发一个文件，最后打开 Vela 查看结果。
 
-支持实时更新的 Android 系统可能在状态栏胶囊中显示传输进度。保持后台可用会增加耗电。强制停止 Vela 后，重新打开应用以恢复接收。 [Android 后台接收细节](background-execution-research.zh-CN.md)
+支持实时更新的 Android 系统可能在状态栏胶囊中显示传输进度。已有配对设备时，Vela 会在熄屏后继续等待来件，可能增加耗电。若只需打开应用时收件，可关闭「后台接收」。如果曾强制停止 Vela，请重新打开应用以恢复接收。 [Android 后台接收细节](background-execution-research.zh-CN.md)
 
 桌面端通过菜单栏或托盘图标显示传输状态。在 macOS，点菜单栏图标即可接收或拒绝请求。收到内容后，菜单会区分打开链接、打开文件、在访达中显示一组文件，以及复制收到的内容。在 Windows 和 Linux，点托盘图标或接收请求通知只会打开 Vela；仍需在窗口中确认。要在内容保存后自动打开窗口，可以开启「设置 → 接收 → 接收完成后显示窗口」，默认关闭。
 

@@ -1977,7 +1977,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         activity = t.receiving(contentName);
         receivedPath = null;
       });
-      final received = await receiveAcceptedContent(
+      if (Platform.isAndroid) {
+        await backgroundChannel.invokeMethod<void>('receiveActive', true);
+      }
+      final saving = receiveAcceptedContent(
         offer: offer,
         job: receivingJob,
         profile: widget.profile,
@@ -2011,6 +2014,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           operation: receiveDiagnostic,
         ),
       );
+      final received = Platform.isAndroid
+          ? await saving.whenComplete(
+              () =>
+                  backgroundChannel.invokeMethod<void>('receiveActive', false),
+            )
+          : await saving;
       if (received == null) {
         _recordDiagnosticEvent(
           'receiveCancelled',
@@ -5167,16 +5176,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       child: Row(
         key: const ValueKey('local-background-availability'),
         children: [
-          Expanded(
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                message,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ),
+          Expanded(child: Semantics(liveRegion: true, child: Text(message))),
           if (notificationIssue != null)
             Semantics(
               identifier: 'incoming-notification-action',
