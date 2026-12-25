@@ -31,11 +31,13 @@ Open a release with a version number and choose the package for each device. The
 2. Select what to send and choose the recipient. You can start in Vela, use the system share menu on Android or macOS, or drop files into the desktop app.
 3. The receiving device asks you to approve each transfer. Find what arrived under **Received**. To accept transfers from paired devices automatically, enable **Auto accept** in Settings.
 
+**Recipient asleep or offline?** Send as usual. The [Outbox](docs/user-guide.md#outbox) keeps a private copy on the sending device for up to seven days and retries automatically. You can cancel before delivery. Vela does not upload the pending content to a cloud mailbox.
+
 To receive while using other apps, enable background receiving on Android or keep Vela running in the menu bar or system tray on desktop. [Background receiving setup](docs/user-guide.md#receive-in-the-background)
 
 ## How devices connect
 
-Choose the same paired device whether it’s on your network or another. Both devices need to be running Vela and able to reach each other. Vela establishes a direct connection when it can and uses a relay when needed. Content is encrypted between the devices on either path.
+Both devices must be running Vela and able to reach each other **for delivery**, not when you first choose Send. Vela connects directly when it can and uses a relay when needed. Content is encrypted between devices on either path. On a trusted network without internet access, try [local network discovery](docs/user-guide.md#connections-and-local-data).
 
 Pairing records and receive history are stored on each device. Remove a device from your list to revoke the pairing. Vela uses public Iroh relays by default, and you can configure your own in Settings. [Connection troubleshooting](docs/user-guide.md#troubleshooting)
 

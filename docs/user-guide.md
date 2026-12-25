@@ -8,7 +8,7 @@ Download the package for your device from a versioned release. The release page 
 
 | Platform | Install |
 | --- | --- |
-| Android | Open the ARM64 APK and follow the system prompts. When switching from a debug-signed build or beta.12 and earlier to a new-key build, save received files before uninstalling the old version. Uninstalling can remove your app-local identity, pairings, and history. |
+| Android | Open the ARM64 APK and follow the system prompts. When switching from a debug-signed build or beta.12 and earlier to a new-key build, save received files and finish pending sends before uninstalling the old version. Uninstalling can remove your identity, pairings, history, and outbox. |
 | macOS | Open the DMG for Apple silicon or Intel and copy Vela into a writable Applications folder. Follow the release notes for the system's first-open prompt. |
 | Windows | Run the x64 setup EXE to install Vela for your user account. |
 | Linux | Make the x64 AppImage executable and keep it in a writable location. Vela uses the desktop's Secret Service keyring for device identity. Keep the AppImage at the same path if you enable launch at login. |
@@ -25,7 +25,7 @@ Beta.12 and earlier cannot authenticate updates signed with the new update key. 
 
 Vela opens in the list on narrow screens and the graph in a wide, tall window. Use the toolbar to switch views. You can give a device a local alias. Removing a device revokes trust on this device and closes its existing connections. A peer with online monitoring enabled can learn about the removal when it reconnects.
 
-If you upgrade from a build that used the previous pairing protocol, pair the devices again. The upgrade preserves device identity, received files, and history.
+The outbox and resumable transfers work with existing pairings. Only builds using the previous pairing protocol require pairing again on upgrade. An in-place upgrade preserves device identity, received files, and history.
 
 ## Send content
 
@@ -53,9 +53,16 @@ Check the destination before sending. If device names match, Vela adds a code to
 
 **Idle** means Vela has no recent connection check, not that the device is offline. Send directly or refresh to check now. Vela stops active checks when you hide the window or leave the app. Background receiving works independently.
 
-Vela handles one transfer at a time. In Vela, you can watch progress or cancel the transfer. The send result briefly appears at the bottom of the screen. After a failure you can retry with the same content, choose another device, or discard the send.
+## Outbox
 
-If the sender cannot confirm the final receipt, Vela reports an unknown transfer result instead of a definite failure. Check the receiver's history and saved files before choosing to send the same content again.
+Send even if the other device is asleep. Open **Outbox** in the toolbar or its menu. When items are waiting, look for the pending transfer count. **Queued** means the sender has a copy, not that the recipient has accepted it.
+
+- **Waiting to send:** Vela retries automatically. Both devices must eventually run Vela at the same time and be able to connect. Quitting pauses delivery; reopening resumes it. Choose **Retry now** to try sooner, or cancel to discard the pending copy. Removing a device stops its pending sends. Cancellation cannot recall content already received.
+- **Waiting for receipt:** leave the item in the outbox. With current versions, the receiver can confirm a saved transfer without saving it twice. For interrupted transfers of at least 1 MiB, Vela can resume from a verified checkpoint. A missing or damaged checkpoint may require starting over.
+- **Delivery unconfirmed:** check **Received** and the destination on the other device before sending again. If an older receiver cannot confirm the outcome, Vela does not automatically resend a possibly completed transfer. Sending the content again creates a separate transfer.
+- **Declined, failed, or expired:** Vela stops retrying. Select the content again if you still want to send it. **Remove record** clears the status, not a file on the other device.
+
+Vela takes a private local copy, including text and clipboard items. Changing or deleting the original after queuing does not change what will arrive. No cloud mailbox is involved. Pending sends expire after seven days. Up to 128 items totaling 32 GiB can wait, and the sender needs at least 256 MiB free after making the copy. The receiver also needs space for partial files and the final save. If the app is closed, cleanup resumes when it next runs.
 
 ## Receive and find content
 
@@ -90,7 +97,7 @@ On **ColorOS**, **Background receiving → Open app settings** opens Vela’s ap
 
 On **HyperOS**, check the app’s battery saver for screen-lock problems and **Settings → Apps → Permissions → Background autostart** for restarts. On **One UI**, **Background usage limits** opens Samsung’s never-sleeping list when supported; otherwise use **Battery → Background usage limits** in system settings. Vela cannot confirm these vendor choices. [Xiaomi autostart](https://www.mi.com/global/support/faq/details/KA-507611/) · [Samsung app management](https://developer.samsung.com/mobile/app-management.html)
 
-To verify receiving after reboot, restart and unlock the phone, then send a file to it before opening Vela.
+To verify receiving after reboot, restart and unlock the phone, then send a file to it before opening Vela. When no app window is attached and the app is idle, the service can keep listening without the Flutter interface. Simply pressing Home does not guarantee that Android has detached the window.
 
 In **Settings → Background receiving**, choose **Balanced** (default) to listen without keeping the phone awake while waiting. **Battery saver** can disconnect relays when the screen is off and no transfer is running. Some requests may have to wait until you wake the phone. **Continuous** keeps the CPU awake with the screen off if you have paired devices. It uses more power and cannot bypass system restrictions.
 
@@ -110,7 +117,11 @@ On Linux, versions with startup-confirmed updates retain the previous AppImage u
 
 ## Connections and local data
 
-Keep Vela running on both devices. You can use the same sharing steps on one network or across networks. Vela connects directly when it can and uses a relay when needed. Traffic is encrypted between the devices on either path. Vela uses Iroh's public discovery and relay services by default. An enabled, nonempty custom relay list in **Settings → Troubleshooting** replaces the default relay list.
+For delivery, keep Vela running on both devices. Vela connects directly when it can and uses a relay when needed. Traffic is encrypted between the devices on either path. Vela uses Iroh's public discovery and relay services by default. An enabled, nonempty custom relay list in **Settings → Troubleshooting** replaces the default relay list.
+
+**Without internet access:** on both devices, enable **Settings → Troubleshooting → Local network discovery** on the same trusted network. Open Vela or refresh both device lists within 30 seconds of each other. Allow local network access if prompted. Guest networks that isolate clients or block multicast may prevent discovery.
+
+Discovery is off by default. During a search, others on the network can see your stable device ID and local addresses. Discovery does not pair devices or approve transfers. Turn it off before joining an untrusted network.
 
 **Relay servers** shows the effective mode above the preference. If custom relays are enabled but the list is empty, Vela still uses public relays. This is a routing preference, not a connection test. For live connection status, open **Diagnostics**.
 
@@ -123,6 +134,7 @@ Pairings, app settings, and receive history stay on your device. Device identity
 | Vela won't start | Retry from the error screen or open **Diagnostics** there. |
 | Pairing fails | Open Vela on both devices, use matching current versions, and confirm the request on the device displaying the code. |
 | A device is temporarily unreachable | Check that Vela is running on the other device and both devices have network access. Refresh device status. If you use custom relays, test the relay from settings. |
+| A send is still pending | Open the [Outbox](#outbox) on the sender. Wake the receiver, check that both apps are running, and choose **Retry now** instead of submitting a second copy. |
 | Background requests stop | Check the device's **Receiving** settings. Look at notification permissions and battery restrictions on Android, menu-bar and sleep state on macOS, or tray and sleep state on Windows/Linux. |
 | Vela does not open when signing in to Windows | **Open at login** registers Vela with Windows. Open **Startup Apps** in Vela's settings and check that Windows also allows it. |
 | A received file is missing or won't paste | Open its record in **Received**, check the save location, and try opening the saved file. Apps differ in which clipboard types they accept. |

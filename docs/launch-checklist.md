@@ -4,6 +4,8 @@
 
 Record results for each candidate. For each check, note the devices, operating systems, app versions, networks, send direction, and actual result. Record installer checks and real-device transfers separately. [Release workflow](releasing.md)
 
+Routine verification focuses on macOS and Android. For other platforms, record the release build and automated checks separately. Mark untested manual scenarios as such; a successful build does not establish device behavior.
+
 ## Check the candidate
 
 - [ ] Confirm the tag, commit, and version in `pubspec.yaml` agree.
@@ -29,6 +31,9 @@ When physical Android devices are unavailable, the on-demand Android emulator wo
 
 - [ ] Pair and transfer in both directions across supported device combinations. Cover a single file, a batch, an image, text, a link, clipboard content, and packaging and restoring a folder.
 - [ ] Test the same network, different networks, a network switch, and a VPN. Record whether each transfer used a direct or relayed connection. Test custom relay authentication and discovery as needed.
+- [ ] Stop the receiver, queue a file, move the original, restart the sender, and bring the receiver back. Check the hash, receipt, and exactly one saved file. Repeat with cancellation and unpairing; neither should deliver.
+- [ ] Interrupt a large batch partway through the second file. Check resume after reconnection and recovery of a lost receipt. With an older receiver, verify that an uncertain final result does not trigger a duplicate send.
+- [ ] On a trusted LAN without internet access, enable discovery on both devices and refresh within 30 seconds. Check delivery and confirm that discovering an unpaired device does not grant access.
 - [ ] Cover pairing approval, rejection, and cancellation. Reconnect after revoking trust. Test transfer approval, rejection, automatic acceptance, and cancellation.
 - [ ] Check duplicate file names, low disk space, and failed saves. Change the save location, open a received file, remove a record while keeping its file, and remove both.
 - [ ] Test system sharing, drag and drop, and the file and image clipboard where supported.
