@@ -10,7 +10,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:vela/desktop_platform.dart';
 import 'package:vela/incoming_offer_prompt.dart';
 import 'package:vela/l10n/generated/app_localizations.dart';
-import 'package:vela/main.dart';
+import 'package:vela/home_page.dart';
 import 'package:vela/peer_confirmation.dart';
 import 'package:vela/peer_state.dart';
 import 'package:vela/src/rust/api/folder.dart';

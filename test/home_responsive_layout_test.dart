@@ -3,6 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:vela/device_graph.dart';
 import 'package:vela/l10n/generated/app_localizations.dart';
+import 'package:vela/home_page.dart';
+import 'package:vela/home_responsive_layout.dart';
 import 'package:vela/main.dart';
 import 'package:vela/peer_state.dart';
 import 'package:flutter/material.dart';

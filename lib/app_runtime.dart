@@ -11,7 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'paired_devices.dart';
 import 'peer_state.dart';
 import 'peer_store.dart';
-import 'relay_settings.dart' show useCustomRelays;
+import 'relay_configuration.dart';
 import 'src/rust/api/node.dart';
 
 class RuntimeReady {
@@ -93,8 +93,8 @@ class AppRuntime {
     }
   }
 
-  String relayTokenKey(String url) =>
-      'relay_token_${profile}_${base64Url.encode(utf8.encode(url))}';
+  RelayConfiguration relayConfiguration(SharedPreferences preferences) =>
+      RelayConfiguration(preferences, secureStorage, profile);
 
   Future<RuntimeReady?> start() {
     if (_disposed) return Future.value();
@@ -190,18 +190,14 @@ class AppRuntime {
           ? 'desktop'
           : 'other';
       completed();
-      final relays =
-          preferences.getStringList('custom_relays_$profile') ?? <String>[];
-      final custom = useCustomRelays(
-        preferences.getBool('custom_relays_enabled_$profile') ?? true,
-        relays,
-      );
+      final configuration = relayConfiguration(preferences);
+      final relays = configuration.relays;
+      final custom = useCustomRelays(configuration.enabled, relays);
       entering('relayCredentials');
       final tokens = custom
           ? await Future.wait(
               relays.map(
-                (url) async =>
-                    await secureStorage.read(key: relayTokenKey(url)) ?? '',
+                (url) async => await configuration.readToken(url) ?? '',
               ),
             )
           : <String>[];

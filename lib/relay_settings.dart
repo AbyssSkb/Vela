@@ -3,11 +3,9 @@ import 'package:flutter/material.dart';
 import 'l10n/generated/app_localizations.dart';
 import 'notice.dart';
 import 'page_layout.dart';
+import 'relay_configuration.dart';
 
 class RelayBusyException implements Exception {}
-
-bool useCustomRelays(bool enabled, List<String> relays) =>
-    enabled && relays.isNotEmpty;
 
 class RelaySettingsPage extends StatefulWidget {
   const RelaySettingsPage({

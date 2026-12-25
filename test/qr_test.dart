@@ -2,7 +2,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vela/device_pair_dialog.dart';
-import 'package:vela/main.dart';
+import 'package:vela/transfer_messages.dart';
 import 'package:vela/l10n/generated/app_localizations.dart';
 import 'package:vela/receive_journal.dart';
 import 'package:flutter/material.dart';
