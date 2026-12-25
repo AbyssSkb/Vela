@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:vela/l10n/generated/app_localizations.dart';
-import 'package:vela/main.dart';
+import 'package:vela/home_page.dart';
 import 'package:vela/peer_state.dart';
 import 'package:vela/transfer_history.dart';
 import 'package:vela/transfer_history_store.dart';

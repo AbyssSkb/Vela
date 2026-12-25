@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:vela/diagnostics_page.dart';
 import 'package:vela/l10n/generated/app_localizations.dart';
-import 'package:vela/main.dart';
+import 'package:vela/home_page.dart';
 import 'package:vela/src/rust/api/node.dart';
 import 'package:vela/src/rust/frb_generated.dart';
 import 'package:flutter/material.dart';

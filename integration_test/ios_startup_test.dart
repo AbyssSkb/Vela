@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:vela/home_device_widgets.dart';
+import 'package:vela/home_page.dart';
 import 'package:vela/l10n/generated/app_localizations.dart';
 import 'package:vela/main.dart' as vela;
 
@@ -37,7 +38,7 @@ void main() {
 
     // Use an actual node replacement rather than a mocked lifecycle event.
     // Toggling custom relay use restarts the node even with the default list.
-    final dynamic home = tester.state(find.byType(vela.HomePage));
+    final dynamic home = tester.state(find.byType(HomePage));
     final originalNode = home.node;
     final translations = AppLocalizations.of(tester.element(ready))!;
     await tester.tap(find.byKey(const ValueKey('home-settings')));

@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:vela/l10n/generated/app_localizations.dart';
-import 'package:vela/main.dart';
+import 'package:vela/home_page.dart';
 import 'package:vela/peer_state.dart';
 import 'package:vela/src/rust/api/node.dart';
 import 'package:vela/src/rust/frb_generated.dart';

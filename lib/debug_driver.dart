@@ -1,10 +1,10 @@
-part of 'main.dart';
+part of 'home_page.dart';
 
-void _registerDebugDriver() {
-  _driverMode = true;
+GlobalKey registerDebugDriver() {
+  final testHome = GlobalKey<_HomePageState>();
   enableFlutterDriverExtension(
     handler: (message) async {
-      final state = _testHome.currentState;
+      final state = testHome.currentState;
       if (state == null || message == null) return 'not ready';
       final data = jsonDecode(message) as Map<String, dynamic>;
       if (data['action'] == 'state') {
@@ -29,7 +29,7 @@ void _registerDebugDriver() {
       }
       if (data['action'] == 'notification-preview-test' && Platform.isAndroid) {
         final progress = data['progress'];
-        await _HomePageState.backgroundChannel.invokeMethod<void>('transfer', {
+        await BackgroundReceiving.channel.invokeMethod<void>('transfer', {
           'title': progress == null
               ? state.t.connectingShort
               : state.t.notificationTransferring,
@@ -46,10 +46,10 @@ void _registerDebugDriver() {
       }
       if (data['action'] == 'notification-offer-test' && Platform.isAndroid) {
         state.incomingPrompt = IncomingOfferPrompt(
-          _HomePageState.backgroundChannel,
+          BackgroundReceiving.channel,
           notificationId: 'preview-offer',
         );
-        await _HomePageState.backgroundChannel.invokeMethod<void>('offer', {
+        await BackgroundReceiving.channel.invokeMethod<void>('offer', {
           'id': state.incomingPrompt!.notificationId,
           'title': 'MacBook 发来内容',
           'message': 'photo.jpg · 4 MB',
@@ -67,53 +67,49 @@ void _registerDebugDriver() {
         };
       }
       if (data['action'] == 'notification-clear-test' && Platform.isAndroid) {
-        await _HomePageState.backgroundChannel.invokeMethod<void>(
-          'clearTransfer',
-        );
+        await BackgroundReceiving.channel.invokeMethod<void>('clearTransfer');
         return 'cleared';
       }
       if (data['action'] == 'notification-finish-test' && Platform.isAndroid) {
         final base = await getApplicationSupportDirectory();
         final file = File('${base.path}/vela-notification-test.txt');
         await file.writeAsString('Vela notification test');
-        await _HomePageState.backgroundChannel.invokeMethod<void>(
-          'finishTransfer',
-          {
-            'text': '已接收 vela-notification-test.txt',
-            'path': file.path,
-            'name': 'vela-notification-test.txt',
-            'open': '打开',
-            'completed': true,
-            'title': state.t.notificationCompleted,
-            'shortText': state.t.notificationCompletedShort,
-            'test': true,
-          },
-        );
+        await BackgroundReceiving.channel.invokeMethod<void>('finishTransfer', {
+          'text': '已接收 vela-notification-test.txt',
+          'path': file.path,
+          'name': 'vela-notification-test.txt',
+          'open': '打开',
+          'completed': true,
+          'title': state.t.notificationCompleted,
+          'shortText': state.t.notificationCompletedShort,
+          'test': true,
+        });
         return 'shown';
       }
       if (data['action'] == 'mac-close-test' && Platform.isMacOS) {
-        await _HomePageState.backgroundChannel.invokeMethod<void>('testClose');
+        await BackgroundReceiving.channel.invokeMethod<void>('testClose');
         return 'closed';
       }
       if (data['action'] == 'mac-show-test' && Platform.isMacOS) {
-        await _HomePageState.backgroundChannel.invokeMethod<void>('testShow');
+        await BackgroundReceiving.channel.invokeMethod<void>('testShow');
         return 'shown';
       }
       if (data['action'] == 'mac-status-test' && Platform.isMacOS) {
         return jsonEncode(
-          await _HomePageState.backgroundChannel.invokeMapMethod<String, bool>(
+          await BackgroundReceiving.channel.invokeMapMethod<String, bool>(
             'testStatus',
           ),
         );
       }
       if (data['action'] == 'mac-menu-test' && Platform.isMacOS) {
         return jsonEncode(
-          await _HomePageState.backgroundChannel
-              .invokeMapMethod<String, dynamic>('testMenu'),
+          await BackgroundReceiving.channel.invokeMapMethod<String, dynamic>(
+            'testMenu',
+          ),
         );
       }
       if (data['action'] == 'mac-menu-incoming-test' && Platform.isMacOS) {
-        await _HomePageState.backgroundChannel.invokeMethod<void>(
+        await BackgroundReceiving.channel.invokeMethod<void>(
           'testMenuIncoming',
           data['value'] as bool,
         );
@@ -154,7 +150,7 @@ void _registerDebugDriver() {
         final files = await _HomePageState.clipboard.readFiles();
         if (files.isEmpty) return '';
         final path = Platform.isAndroid
-            ? await _HomePageState.clipboardChannel.invokeMethod<String>(
+            ? await PlatformClipboard.channel.invokeMethod<String>(
                 'materialize',
                 {'uri': files.single},
               )
@@ -228,4 +224,5 @@ void _registerDebugDriver() {
       return 'started';
     },
   );
+  return testHome;
 }
