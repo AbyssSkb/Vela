@@ -74,6 +74,7 @@ impl Harness {
             status: watch::channel(Status::default()).0,
             wake: Notify::new(),
             stopped: AtomicBool::new(false),
+            activity: Arc::default(),
             monitored: AtomicBool::new(false),
         });
         let mut status = peer.status.subscribe();
@@ -249,6 +250,7 @@ async fn cold_start_keeps_responding_session_through_frequent_network_notificati
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     manager.probes.lock().await.insert(id.clone(), peer.clone());
@@ -927,6 +929,7 @@ async fn pending_dial_fixture() -> (Endpoint, PresenceManager, Arc<PeerProbeStat
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     });
     manager
@@ -1104,9 +1107,10 @@ fn pong_rejection_reasons_and_anonymous_counters_match() {
         status: watch::channel(Status::default()).0,
         wake: Notify::new(),
         stopped: AtomicBool::new(false),
+        activity: Arc::default(),
         monitored: AtomicBool::new(false),
     };
-    let mut stats = ProbeStats::new(peer.trace, 1, "backup");
+    let mut stats = ProbeStats::new(peer.trace, 1, "backup", peer.activity.clone());
     let info = DeviceInfo {
         name: "Phone".into(),
         device_type: "mobile".into(),

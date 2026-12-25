@@ -21,7 +21,7 @@ void main() {
   sqfliteFfiInit();
 
   testWidgets(
-    'home uses current authenticated snapshots for status while fresh checks only control the spinner',
+    'home shows verified presence, temporary check failures and idle status',
     (tester) async {
       final dir = Directory.systemTemp.createTempSync(
         'vela-home-presence-test-',
@@ -113,8 +113,8 @@ void main() {
         );
         expect(
           find.byTooltip('Temporarily unreachable'),
-          findsOneWidget,
-          reason: 'fresh check completion alone must not override the authoritative offline snapshot',
+          findsNothing,
+          reason: 'no proof does not mean a failed check',
         );
 
         node.publish(info: online, proofValidUntilNs: BigInt.from(999999999));
@@ -128,8 +128,8 @@ void main() {
         await tester.pump();
         expect(
           find.byTooltip('Temporarily unreachable'),
-          findsOneWidget,
-          reason: 'a proof that expired before delivery must not turn green',
+          findsNothing,
+          reason: 'an expired proof is not a failed check',
         );
 
         node.publish(info: online, proofValidUntilNs: BigInt.from(9000000000));
@@ -221,7 +221,7 @@ void main() {
           find.byKey(const ValueKey('device-presence-check')),
           findsOneWidget,
         );
-        node.freshCalls.last.complete(online);
+        node.freshCalls.last.completeError(TimeoutException('no response'));
         await tester.pump();
         await tester.pump();
         expect(
@@ -231,7 +231,7 @@ void main() {
         expect(
           find.byTooltip('Temporarily unreachable'),
           findsOneWidget,
-          reason: 'fresh completion must read the newest snapshot before removing the spinner, even when the watch is delayed',
+          reason: 'a failed check must read the newest snapshot even when the watch is delayed',
         );
         if (Platform.isMacOS) {
           expect(menuDevices, [
@@ -362,7 +362,7 @@ void main() {
         await tester.pump();
         await tester.pump();
         expect(node.monitoring, isTrue);
-        expect(find.byTooltip('Temporarily unreachable'), findsOneWidget);
+        expect(find.byTooltip('Temporarily unreachable'), findsNothing);
         node.holdWatch = false;
         node.releaseWatch.complete();
         await tester.pump();
@@ -371,6 +371,21 @@ void main() {
           findsNothing,
           reason: 'a snapshot issued before monitoring stopped must not revive stale state after resume',
         );
+
+        await tester.pump(const Duration(seconds: 12));
+        expect(node.monitoring, isFalse);
+        expect(
+          find.byKey(const ValueKey('device-presence-check')),
+          findsNothing,
+        );
+        expect(find.byTooltip('Temporarily unreachable'), findsNothing);
+        final beforeRefresh = node.freshCalls.length;
+        await tester.tap(find.byKey(const ValueKey('refresh-devices')));
+        await tester.pump();
+        expect(node.monitoring, isTrue);
+        expect(node.freshCalls, hasLength(beforeRefresh + 1));
+        node.freshCalls.last.complete(online);
+        await tester.pump();
       } finally {
         if (!database.releaseWrite.isCompleted) {
           database.releaseWrite.complete();

@@ -178,12 +178,12 @@ impl IncomingRequest {
             bail!("not a batch transfer")
         }
         let (mut send, mut recv) = self.take_transfer_streams().await?;
+        let mut outcome = job.activity.receiving();
         set_transfer_connection(&job.transfer, &self._connection, false)?;
         let cancel = job.transfer.lock().unwrap().cancel.subscribe();
         *job.progress.lock().unwrap() = (0, metadata.size);
         let mut paths = Vec::new();
         let mut completed = Vec::with_capacity(metadata.files.len());
-        let mut saved = false;
         let receive = async {
             cancellable_receive(&cancel, self.accept_transfer(&mut send)).await?;
             // The blocking filesystem open behind Tokio cannot be cancelled.
@@ -205,7 +205,7 @@ impl IncomingRequest {
                         &mut file,
                         entry.size,
                         &mut buf,
-                        &job.progress,
+                        job,
                         &mut last_report,
                     ),
                 )
@@ -223,7 +223,7 @@ impl IncomingRequest {
                 return Err(FailureCode::Cancelled.error("transfer cancelled"));
             }
             persist_completion(completion_path, completed).await?;
-            saved = true;
+            outcome.saved = true;
             cancellable_receive(&cancel, acknowledge_saved_files(&mut send)).await
         };
         let result = with_path_monitor(
@@ -231,7 +231,7 @@ impl IncomingRequest {
             receive_transfer_path(&self._connection, &job.transfer),
         )
         .await;
-        if !saved {
+        if !outcome.saved {
             for path in &paths {
                 remove_incomplete_file(path).await;
             }
@@ -255,12 +255,12 @@ impl IncomingRequest {
             bail!("not a single-file transfer")
         }
         let (mut send, mut recv) = self.take_transfer_streams().await?;
+        let mut outcome = job.activity.receiving();
         set_transfer_connection(&job.transfer, &self._connection, false)?;
         let cancel = job.transfer.lock().unwrap().cancel.subscribe();
         let (path, mut file) =
             create_unique_destination(Path::new(&directory), &metadata.name).await?;
         *job.progress.lock().unwrap() = (0, metadata.size);
-        let mut saved = false;
         let receive = async {
             cancellable_receive(&cancel, self.accept_transfer(&mut send)).await?;
             let mut last_report = (0, tokio::time::Instant::now());
@@ -273,7 +273,7 @@ impl IncomingRequest {
                     &mut file,
                     metadata.size,
                     &mut buf,
-                    &job.progress,
+                    job,
                     &mut last_report,
                 ),
             )
@@ -286,7 +286,7 @@ impl IncomingRequest {
                 vec![completion_entry(&path, metadata.size, received)],
             )
             .await?;
-            saved = true;
+            outcome.saved = true;
             cancellable_receive(&cancel, acknowledge_saved_files(&mut send)).await
         };
         let result = with_path_monitor(
@@ -294,7 +294,7 @@ impl IncomingRequest {
             receive_transfer_path(&self._connection, &job.transfer),
         )
         .await;
-        if !saved {
+        if !outcome.saved {
             drop(file.into_std().await);
             remove_incomplete_file(&path).await;
             result?;

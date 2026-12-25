@@ -166,6 +166,7 @@ impl TransferJob {
                 size,
                 &mut buf,
                 Some(&self.receipt_possible),
+                &self.activity.sent_bytes,
             )
             .await?;
             send.finish()
@@ -283,6 +284,7 @@ impl TransferJob {
                     metadata.size,
                     &mut buf,
                     (index + 1 == count).then_some(&self.receipt_possible),
+                    &self.activity.sent_bytes,
                 )
                 .await?;
             }

@@ -5,135 +5,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/widgets.dart';
 
 void main() {
-  test('Android presence follows visibility', () {
-    expect(
-      shouldMonitorPresence(
-        null,
-        windowHidden: false,
-        monitorWhileHidden: false,
-      ),
-      isTrue,
-    );
-    expect(
-      shouldMonitorPresence(
-        AppLifecycleState.resumed,
-        windowHidden: false,
-        monitorWhileHidden: false,
-      ),
-      isTrue,
-    );
-    expect(
-      shouldMonitorPresence(
-        AppLifecycleState.inactive,
-        windowHidden: false,
-        monitorWhileHidden: false,
-      ),
-      isTrue,
-    );
-    expect(
-      shouldMonitorPresence(
-        AppLifecycleState.hidden,
-        windowHidden: false,
-        monitorWhileHidden: false,
-      ),
-      isFalse,
-    );
-    expect(
-      shouldMonitorPresence(
-        AppLifecycleState.paused,
-        windowHidden: false,
-        monitorWhileHidden: false,
-      ),
-      isFalse,
-    );
-    expect(
-      shouldMonitorPresence(
-        AppLifecycleState.detached,
-        windowHidden: false,
-        monitorWhileHidden: false,
-      ),
-      isFalse,
-    );
-    expect(
-      shouldMonitorPresence(
-        AppLifecycleState.inactive,
-        windowHidden: true,
-        monitorWhileHidden: false,
-      ),
-      isFalse,
-    );
-  });
-
-  test(
-    'Android background receiving keeps monitoring while its engine lives',
-    () {
-      for (final state in [
-        AppLifecycleState.hidden,
-        AppLifecycleState.paused,
-        AppLifecycleState.detached,
-      ]) {
-        expect(
-          shouldMonitorPresence(
-            state,
-            windowHidden: false,
-            monitorWhileHidden: false,
-          ),
-          isFalse,
-        );
-        expect(
-          shouldMonitorPresence(
-            state,
-            windowHidden: false,
-            monitorWhileHidden: false,
-            androidBackgroundReceive: true,
-          ),
-          isTrue,
-        );
-      }
-    },
-  );
-
-  test('desktop keeps monitoring when the window is closed or hidden', () {
-    for (final state in [
+  test('presence is restricted to visible windows on every platform', () {
+    const visible = {
       null,
       AppLifecycleState.resumed,
       AppLifecycleState.inactive,
-      AppLifecycleState.hidden,
-      AppLifecycleState.paused,
-    ]) {
+    };
+    for (final state in [null, ...AppLifecycleState.values]) {
+      expect(isPresenceVisible(state, windowHidden: true), isFalse);
       expect(
-        shouldMonitorPresence(
-          state,
-          windowHidden: true,
-          monitorWhileHidden: true,
-        ),
-        isTrue,
-      );
-      expect(
-        shouldMonitorPresence(
-          state,
-          windowHidden: false,
-          monitorWhileHidden: true,
-        ),
-        isTrue,
+        isPresenceVisible(state, windowHidden: false),
+        visible.contains(state),
       );
     }
-    expect(
-      shouldMonitorPresence(
-        AppLifecycleState.detached,
-        windowHidden: true,
-        monitorWhileHidden: true,
-      ),
-      isFalse,
-    );
-    expect(
-      shouldMonitorPresence(
-        AppLifecycleState.detached,
-        windowHidden: false,
-        monitorWhileHidden: true,
-      ),
-      isFalse,
-    );
   });
 
   test('restoring a desktop window still requests a fresh check', () {
@@ -213,6 +97,18 @@ void main() {
       expect(attempts, 2);
     },
   );
+
+  test('a failed wake does not create a permanent retry loop', () async {
+    var failures = 0;
+    final result = await retryNetworkChangeAfterWake(
+      () async => throw StateError('unavailable'),
+      shouldRetry: () => true,
+      onFailure: () => failures++,
+      delay: () async {},
+    );
+    expect(result, isFalse);
+    expect(failures, 2);
+  });
 
   test('system wake stops retrying when the node is replaced', () async {
     var current = true;

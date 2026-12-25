@@ -42,14 +42,21 @@ void main() {
               () => home.node != null && home.prefs != null && !updates.busy,
             );
 
+            expect(home.progressTimer, isNull);
+            final changes = node.activityChanges.length;
+            await tester.pump(const Duration(hours: 1));
+            expect(node.activityChanges, hasLength(changes));
+            updates.state = AppUpdateState.downloading;
+            await updates.setBusy(true);
             if (background) {
               tester.binding.handleAppLifecycleStateChanged(
                 AppLifecycleState.paused,
               );
               home.folderOperation = true;
+              await tester.pump();
+              expect(node.activityChanges.last.background, isTrue);
+              expect(updates.busy, isTrue);
             }
-            updates.state = AppUpdateState.downloading;
-            await updates.setBusy(true);
             updates.state = AppUpdateState.ready;
             await updates.setBusy(false);
             await tester.pumpAndSettle();
@@ -61,7 +68,9 @@ void main() {
               await tester.pump(const Duration(milliseconds: 300));
               expect(find.text('Install update?'), findsNothing);
               home.folderOperation = false;
-              await tester.pump(const Duration(milliseconds: 300));
+              await tester.pump();
+              expect(node.activityChanges.last.background, isFalse);
+              expect(updates.busy, isFalse);
               await tester.pumpAndSettle();
             }
             expect(find.text('Install update?'), findsOneWidget);

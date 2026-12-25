@@ -11,15 +11,54 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import io.flutter.plugin.common.MethodChannel
+
+internal enum class ReceivePower { IDLE, SLEEP, HOLD_LOCK }
+
+internal enum class ReceiveMode(val id: String) {
+    SAVER("saver"),
+    BALANCED("balanced"),
+    CONTINUOUS("continuous");
+
+    fun power(enabled: Boolean, interactive: Boolean, receiving: Boolean, hasPeers: Boolean) =
+        when {
+            !enabled -> ReceivePower.IDLE
+            receiving -> ReceivePower.HOLD_LOCK
+            interactive -> ReceivePower.IDLE
+            this == SAVER -> ReceivePower.SLEEP
+            this == CONTINUOUS && hasPeers -> ReceivePower.HOLD_LOCK
+            else -> ReceivePower.IDLE
+        }
+
+    companion object {
+        fun fromId(id: String?): ReceiveMode? = entries.firstOrNull { it.id == id }
+    }
+}
+
+internal class ReceivingWakeTime {
+    private var heldSince = -1L
+    private var completed = 0L
+
+    fun acquired(now: Long) {
+        heldSince = now
+    }
+
+    fun released(now: Long) {
+        completed = total(now)
+        heldSince = -1L
+    }
+
+    fun total(now: Long): Long = completed + if (heldSince < 0) 0L else now - heldSince
+}
 
 class ReceivingService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
-    private lateinit var power: PowerManager
     private var hasPeers = false
     private val screenState = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = refreshWakeLock()
+        override fun onReceive(context: Context, intent: Intent) = refreshPower(context)
     }
     private val handler = Handler(Looper.getMainLooper())
     private var engineRetryDelay = 1000L
@@ -33,27 +72,72 @@ class ReceivingService : Service() {
         const val SERVICE_ID = 31
         const val OFFER_ID = 32
         private const val ENABLED_KEY = "flutter.background_receive_default"
+        private const val MODE_KEY = "flutter.background_receive_mode_default"
         @Volatile var running = false
             private set
         private var active: ReceivingService? = null
+        // Main-thread only. The counter survives stopping and restarting the service.
+        private val wakeTime = ReceivingWakeTime()
+        internal val wakeLockMs: Long get() = wakeTime.total(SystemClock.elapsedRealtime())
+        private var sleeping: Boolean? = null
         private var receiving = false
 
-        internal fun receiveActive(value: Boolean) {
+        // Dart brackets the whole accepted transfer, including publication to storage.
+        internal fun receiveActive(context: Context, value: Boolean) {
             receiving = value
-            active?.refreshWakeLock()
+            refreshPower(context)
         }
 
         internal fun peersPublished(hasPeers: Boolean) {
             active?.let {
                 if (it.hasPeers != hasPeers) {
                     it.hasPeers = hasPeers
-                    it.refreshWakeLock()
+                    refreshPower(it)
                 }
             }
         }
 
         fun isEnabled(context: Context): Boolean =
             preferences(context).getBoolean(ENABLED_KEY, true)
+
+        internal fun receiveMode(context: Context): ReceiveMode =
+            ReceiveMode.fromId(preferences(context).getString(MODE_KEY, null)) ?: ReceiveMode.BALANCED
+
+        internal fun policy(enabled: Boolean, mode: ReceiveMode, interactive: Boolean): ReceivePower =
+            mode.power(enabled, interactive, receiving, active?.hasPeers == true)
+
+        private fun refreshPower(context: Context) {
+            val interactive = context.getSystemService(PowerManager::class.java).isInteractive
+            val power = policy(isEnabled(context), receiveMode(context), interactive)
+            active?.setWakeLock(running && power == ReceivePower.HOLD_LOCK)
+            val sleep = power == ReceivePower.SLEEP
+            if (sleeping == sleep) return
+            sleeping = sleep
+            (context.applicationContext as VelaApplication).engine?.let {
+                MethodChannel(it.dartExecutor.binaryMessenger, BACKGROUND_CHANNEL)
+                    .invokeMethod("receivePolicyChanged", sleep)
+            }
+        }
+
+        internal fun changeMode(context: Context, value: String?) {
+            val mode = requireNotNull(ReceiveMode.fromId(value)) { "Invalid receiving mode" }
+            val prefs = preferences(context)
+            val previous = prefs.getString(MODE_KEY, null)
+            if (previous == mode.id) return
+            try {
+                check(prefs.edit().putString(MODE_KEY, mode.id).commit()) {
+                    "Could not save background receiving mode"
+                }
+                refreshPower(context)
+            } catch (error: RuntimeException) {
+                // Failed commits can still update the in-memory preferences.
+                if (!prefs.edit().putString(MODE_KEY, previous).commit()) {
+                    error.addSuppressed(IllegalStateException("Could not restore background receiving mode"))
+                }
+                refreshPower(context)
+                throw error
+            }
+        }
 
         // Both settings and Quick Settings call this on the main thread.
         fun changeEnabled(context: Context, enabled: Boolean, message: String? = null) {
@@ -74,6 +158,7 @@ class ReceivingService : Service() {
             } finally {
                 ReceivingTileService.refresh()
             }
+            refreshPower(context)
         }
 
         private fun preferences(context: Context) =
@@ -105,7 +190,6 @@ class ReceivingService : Service() {
     override fun onCreate() {
         super.onCreate()
         NotificationChannels.ensure(this)
-        power = getSystemService(PowerManager::class.java)
         hasPeers = hasPublishedShareTargets(this)
         ContextCompat.registerReceiver(this, screenState, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -169,16 +253,23 @@ class ReceivingService : Service() {
         startForeground(SERVICE_ID, notification)
     }
 
-    private fun refreshWakeLock() {
-        // Interactive Android already keeps the CPU awake. When locked, paired
-        // Vela nodes still need a live socket: there is no out-of-band push.
-        if (!running || !(receiving || (hasPeers && !power.isInteractive))) {
-            wakeLock?.let { if (it.isHeld) it.release() }
+    private fun setWakeLock(hold: Boolean) {
+        if (!hold) {
+            wakeLock?.let {
+                if (it.isHeld) {
+                    it.release()
+                    wakeTime.released(SystemClock.elapsedRealtime())
+                }
+            }
             return
         }
-        val lock = wakeLock ?: power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:receiving")
+        val lock = wakeLock ?: getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:receiving")
             .also { wakeLock = it }
-        if (!lock.isHeld) lock.acquire()
+        if (!lock.isHeld) {
+            lock.acquire()
+            wakeTime.acquired(SystemClock.elapsedRealtime())
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -190,7 +281,7 @@ class ReceivingService : Service() {
         intent?.getStringExtra("message")?.let { readyMessage = it }
         running = true
         if (application.nodeReady) markReady(null) else markStarting()
-        refreshWakeLock()
+        refreshPower(this)
         handler.removeCallbacks(retryEngine)
         startEngine()
         return START_STICKY
@@ -201,7 +292,7 @@ class ReceivingService : Service() {
         unregisterReceiver(screenState)
         if (active === this) active = null
         running = false
-        refreshWakeLock()
+        setWakeLock(false)
         stopForeground(STOP_FOREGROUND_REMOVE)
         ReceivingTileService.refresh()
         super.onDestroy()

@@ -12,9 +12,12 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodChannel
 import java.lang.ref.WeakReference
+import java.util.concurrent.atomic.AtomicLong
 
 class VelaApplication : Application() {
     private external fun initializeIroh(context: android.content.Context)
+    private val callbackCount = AtomicLong()
+    val networkCallbacks: Long get() = callbackCount.get()
 
     var engine: FlutterEngine? = null
         private set
@@ -83,14 +86,19 @@ class VelaApplication : Application() {
             object : ConnectivityManager.NetworkCallback() {
                 private val links = mutableMapOf<Network, LinkProperties>()
 
-                override fun onAvailable(network: Network) = changed()
+                override fun onAvailable(network: Network) {
+                    callbackCount.incrementAndGet()
+                    changed()
+                }
 
                 override fun onLost(network: Network) {
+                    callbackCount.incrementAndGet()
                     links.remove(network)
                     changed()
                 }
 
                 override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
+                    callbackCount.incrementAndGet()
                     if (links.put(network, properties) != properties) changed()
                 }
             }
@@ -115,6 +123,7 @@ class VelaApplication : Application() {
                 }
 
                 override fun onAvailable(network: Network) {
+                    callbackCount.incrementAndGet()
                     if (current != network) {
                         current = network
                         routeState = null
@@ -124,6 +133,7 @@ class VelaApplication : Application() {
                 }
 
                 override fun onLost(network: Network) {
+                    callbackCount.incrementAndGet()
                     if (current == network) {
                         current = null
                         routeState = null
@@ -133,6 +143,7 @@ class VelaApplication : Application() {
                 }
 
                 override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+                    callbackCount.incrementAndGet()
                     if (current != network) return
                     setBlocked(blocked)
                     if (!blocked) changed()
@@ -142,6 +153,7 @@ class VelaApplication : Application() {
                     network: Network,
                     capabilities: NetworkCapabilities,
                 ) {
+                    callbackCount.incrementAndGet()
                     if (current != network) return
                     val currentState =
                         listOf(

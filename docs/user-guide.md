@@ -51,6 +51,8 @@ On Linux, the clipboard image path limits encoded and decoded image data to 64 M
 
 Check the destination before sending. If device names match, Vela adds a code to distinguish them. The recipient picker also shows the connection status and offers **Review content** for items such as a file batch or clipboard share.
 
+**Idle** means Vela has no recent connection check, not that the device is offline. Send directly or refresh to check now. Vela stops active checks when you hide the window or leave the app. Background receiving works independently.
+
 Vela handles one transfer at a time. In Vela, you can watch progress or cancel the transfer. The send result briefly appears at the bottom of the screen. After a failure you can retry with the same content, choose another device, or discard the send.
 
 If the sender cannot confirm the final receipt, Vela reports an unknown transfer result instead of a definite failure. Check the receiver's history and saved files before choosing to send the same content again.
@@ -90,7 +92,9 @@ On **HyperOS**, check the app’s battery saver for screen-lock problems and **S
 
 To verify receiving after reboot, restart and unlock the phone, then send a file to it before opening Vela.
 
-On supported Android systems, transfer progress may appear in a status-bar capsule. With a paired device and the screen off, Vela keeps listening for requests; that can use more battery. If you only receive while Vela is open, turn off **Background receiving** instead. If you force-stop Vela, reopen it to resume receiving. [Android background receiving details](background-execution-research.md)
+In **Settings → Background receiving**, choose **Balanced** (default) to listen without keeping the phone awake while waiting. **Battery saver** can disconnect relays when the screen is off and no transfer is running. Some requests may have to wait until you wake the phone. **Continuous** keeps the CPU awake with the screen off if you have paired devices. It uses more power and cannot bypass system restrictions.
+
+On supported Android systems, transfer progress may appear in a status-bar capsule. If you only receive while Vela is open, turn off **Background receiving**. After a force-stop, reopen Vela. **Diagnostics** shows local activity counters, including probes and transfer bytes. Android also reports receiver wake-lock time and network callbacks. These are not battery measurements. [Android background receiving details](background-execution-research.md)
 
 On desktop, the menu bar or tray icon shows transfer status. On macOS, click the menu bar icon to accept or decline a request. After receiving, the menu distinguishes opening a link or file, showing a batch in Finder, and copying the received content. On Windows and Linux, opening a request notification or tray icon only brings Vela forward; you still confirm in the window. Turn on **Settings → Receiving → Show window after receiving** to bring Vela forward after content has been saved. This setting starts off.
 

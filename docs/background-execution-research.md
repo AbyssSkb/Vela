@@ -8,7 +8,7 @@ Background receiving requires a running Vela node that can connect to its peer. 
 
 | Platform | How Vela stays available |
 | --- | --- |
-| Android | With background receiving enabled, `ReceivingService` runs a foreground service. It holds a partial wake lock while receiving and saving, or while a paired device may send to a non-interactive phone. With no transfer on an interactive phone, or no paired devices and no transfer, there is no receiving wake lock. A sticky restart and `BOOT_COMPLETED` after the first unlock both respect the saved background setting. |
+| Android | With background receiving enabled, `ReceivingService` runs a foreground service. It holds a partial wake lock while receiving and saving. Only Continuous also holds it while waiting with a paired device and the screen off. Balanced listens without that lock; Battery saver can suspend relays while idle with the screen off. A sticky restart and `BOOT_COMPLETED` after the first unlock both respect the saved background setting. |
 | macOS | Closing the window keeps the process and menu-bar entry available. The optional **Keep available in background** setting prevents idle system sleep. On macOS 13 or later, users can configure a separate system-managed login item. Network and wake events notify Flutter to recover the node and reachability state. |
 | Windows and Linux | With background receiving enabled and a tray available, the app stays in the tray after its window closes. The desktop integration coordinates windows, notifications, and quitting. |
 

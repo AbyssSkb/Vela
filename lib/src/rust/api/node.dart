@@ -89,6 +89,8 @@ abstract class TransferJob implements RustOpaqueInterface {
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<VelaNode>>
 abstract class VelaNode implements RustOpaqueInterface {
+  Map<String, BigInt> activitySnapshot();
+
   Future<String> addRelay({required String url, String? token});
 
   /// Create a cancellable request after `begin_pairing` isolates the old session.
@@ -137,6 +139,11 @@ abstract class VelaNode implements RustOpaqueInterface {
   });
 
   Future<void> setPresenceMonitoring({required bool enabled});
+
+  Future<void> setRuntimeActivity({
+    required bool background,
+    required bool sleeping,
+  });
 
   Future<PresenceSnapshot> waitPresenceSnapshot({
     required BigInt afterRevision,

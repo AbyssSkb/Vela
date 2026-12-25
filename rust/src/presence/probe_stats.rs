@@ -11,6 +11,7 @@ const STATS_REPORT_INTERVAL: Duration = Duration::from_secs(60);
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 
 pub(super) struct ProbeStats {
+    activity: std::sync::Arc<crate::activity::Activity>,
     id: u64,
     trace: u64,
     attempt: u64,
@@ -53,10 +54,14 @@ impl ProbeStats {
     }
 
     pub(super) fn received_probe(&mut self) {
+        self.activity
+            .probes_received
+            .fetch_add(1, Ordering::Relaxed);
         self.record(|stats| stats.ping_received += 1);
     }
 
     pub(super) fn queued_response(&mut self) {
+        self.activity.responses_sent.fetch_add(1, Ordering::Relaxed);
         self.record(|stats| stats.pong_queued += 1);
     }
 
@@ -79,8 +84,14 @@ impl ProbeStats {
         });
     }
 
-    pub(super) fn new(trace: u64, attempt: u64, role: &'static str) -> Self {
+    pub(super) fn new(
+        trace: u64,
+        attempt: u64,
+        role: &'static str,
+        activity: std::sync::Arc<crate::activity::Activity>,
+    ) -> Self {
         Self {
+            activity,
             id: NEXT_SESSION.fetch_add(1, Ordering::Relaxed),
             trace,
             attempt,
@@ -161,6 +172,9 @@ impl ProbeStats {
     }
 
     pub(super) fn probe(&mut self, queued: bool) {
+        if queued {
+            self.activity.probes_sent.fetch_add(1, Ordering::Relaxed);
+        }
         let (enabled, generation) = crate::diagnostics::state();
         if self.probe_for(queued, enabled, generation) {
             crate::diagnostics::first_ping_for_generation(

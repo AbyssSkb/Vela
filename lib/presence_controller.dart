@@ -10,9 +10,15 @@ import 'src/rust/api/node.dart';
 
 enum PeerPresence { reachable, unavailable }
 
-enum _RefreshRequest { snapshot, probe }
-
 enum PresenceNetworkEvent { configurationChanged, systemWake }
+
+class _PeerCheck {
+  _PeerCheck(this.group);
+
+  final done = Completer<void>();
+  bool group;
+  bool sawEvidence = false;
+}
 
 class PresenceController extends ChangeNotifier {
   PresenceController({
@@ -31,25 +37,28 @@ class PresenceController extends ChangeNotifier {
   PairedDevices? _devices;
   bool _disposed = false;
   Object _lifetime = Object();
-  Future<void> _monitoringTail = Future.value();
-  VelaNode? _monitoringNode;
-  bool _monitoringEnabled = false;
-  bool _monitoringRequested = false;
+  // Visibility permits demand; only an open window owns native monitoring.
+  static const _windowDuration = Duration(seconds: 8);
+  static const _failureCooldown = Duration(seconds: 5);
+  bool _visible = false;
+  Completer<bool>? _window;
+  Timer? _deadline;
+  final _monitoringTails = Expando<Future<void>>();
   Timer? _monitoringRetry;
   Timer? _snapshotRetry;
+  Timer? _watchRetry;
+  bool _watching = false;
   BigInt? _expiredRevision;
   BigInt _appliedRevision = BigInt.zero;
   Object _snapshotToken = Object();
-  bool _probing = false;
-  bool _checkingPeers = false;
-  _RefreshRequest? _queuedRefresh;
-  Completer<void>? _refreshInterrupt;
   int _pendingSystemWakes = 0;
+  int _pendingNetworkChanges = 0;
+  int _groupChecks = 0;
   final Map<String, PeerPresence> _values = {};
+  final Map<String, BigInt> _proofDeadlines = {};
+  final Map<String, Timer> _failures = {};
   final Set<String> _visibleChecks = {};
-  final Set<String> _snapshotChecks = {};
-  final Map<String, int> _generations = {};
-  final Map<String, Future<void>> _probes = {};
+  final Map<String, _PeerCheck> _probes = {};
   final Set<String> _trustPending = {};
   final Set<String> _updatingInfo = {};
   final Map<String, ({VelaNode node, Object pairingRevision, DeviceInfo info})>
@@ -61,87 +70,87 @@ class PresenceController extends ChangeNotifier {
   PeerState get _peerState => _devices?.state ?? _emptyPeerState;
   Map<String, PeerPresence> get values => UnmodifiableMapView(_values);
   Set<String> get visibleChecks => UnmodifiableSetView(_visibleChecks);
-  bool get checkingPeers => _checkingPeers;
-  bool get probing => _probing;
-  bool get monitorEnabled => _monitoringEnabled;
+  bool get checkingPeers => _groupChecks > 0;
+  bool get probing => checkingPeers;
+  bool get monitorEnabled => _window?.isCompleted ?? false;
   int get pendingSystemWakes => _pendingSystemWakes;
 
   bool _current(VelaNode source) => _alive && identical(_node, source);
 
-  void _change(VoidCallback action) {
-    if (!_alive) return;
-    action();
-    notifyListeners();
-  }
+  bool get _canCheck =>
+      _alive && _visible && _node != null && _pendingNetworkChanges == 0;
+
+  bool _eligible(String id) =>
+      _peerState.containsDevice(id) &&
+      !_trustPending.contains(id) &&
+      !pairingActive(id);
 
   void attach(PairedDevices devices) {
     reset();
     _node = devices.node;
     _devices = devices;
-    _visibleChecks.addAll(_peerState.deviceIds);
-    _checkingPeers = _peerState.deviceIds.isNotEmpty;
-    unawaited(_watchSnapshotUpdates(devices.node));
     notifyListeners();
   }
 
   void pairingStarted(String id) {
+    _invalidatePeer(id);
+    notifyListeners();
+  }
+
+  void _invalidatePeer(String id) {
     _snapshotToken = Object();
+    _finishCheck(id);
+    _setPresence(id, null);
     _infoRetries.remove(id)?.cancel();
     _pendingInfo.remove(id);
   }
 
   void membershipChanging(Set<String> changed) {
-    _snapshotToken = Object();
-    _snapshotChecks.removeAll(changed);
-    for (final id in changed) {
-      _values.remove(id);
-      _generations[id] = (_generations[id] ?? 0) + 1;
-      _probes.remove(id);
-      _infoRetries.remove(id)?.cancel();
-      _pendingInfo.remove(id);
-    }
     _trustPending.addAll(changed);
-    _change(
-      () => _visibleChecks.addAll(changed.where(_peerState.containsDevice)),
-    );
-    if (_refreshInterrupt?.isCompleted == false) _refreshInterrupt!.complete();
+    for (final id in changed) {
+      _invalidatePeer(id);
+    }
+    notifyListeners();
   }
 
   void membershipPublished(PeerState state, Set<String> changed) {
-    _change(() {
-      _visibleChecks.removeWhere((id) => !state.containsDevice(id));
-      _visibleChecks.addAll(changed.where(state.containsDevice));
-      if (_visibleChecks.isEmpty) _checkingPeers = false;
-    });
+    if (state.deviceIds.isEmpty) _closeWindow();
   }
 
   void membershipWriteFinished(Set<String> changed) {
     _trustPending.removeAll(changed);
     if (changed.isEmpty || !_alive || _node == null) return;
     _snapshotToken = Object();
-    unawaited(readCurrentSnapshot());
-    if (_checkingPeers) unawaited(requestPeerProbes());
+    for (final id in changed) {
+      if (_eligible(id)) {
+        unawaited(requestPeerProbe(id, userInitiated: false));
+      }
+    }
   }
 
   Future<void> readCurrentSnapshot() async {
     final source = _node;
-    if (source != null &&
-        _alive &&
-        _monitoringRequested &&
-        _pendingSystemWakes == 0) {
+    if (source != null && monitorEnabled) {
       await _readCurrentSnapshot(source);
     }
   }
 
-  Future<void> syncMonitoring({required bool enabled}) {
-    _monitoringRequested = enabled;
-    _prepareMonitoring();
-    return _syncMonitoring();
+  Future<void> syncMonitoring({required bool enabled}) async {
+    final source = _node;
+    if (!_alive || source == null) return;
+    if (_visible != enabled) {
+      _visible = enabled;
+      if (!enabled) {
+        _closeWindow();
+      } else if (_canCheck && _peerState.deviceIds.isNotEmpty) {
+        _openWindow(source);
+      }
+    }
+    await _monitoringTails[source];
   }
 
   void requestMonitoring({required bool enabled}) {
-    _monitoringRequested = enabled;
-    _requestMonitoring();
+    unawaited(syncMonitoring(enabled: enabled));
   }
 
   void resumeInfoUpdates() {
@@ -157,90 +166,54 @@ class PresenceController extends ChangeNotifier {
   }
 
   Future<void> handleNetworkEvent(PresenceNetworkEvent event) async {
-    final resumed = event == PresenceNetworkEvent.systemWake;
     final source = _node;
     if (source == null || !_alive) return;
-    if (resumed) {
-      _pendingSystemWakes++;
-      _snapshotToken = Object();
-      if (_monitoringRequested && _peerState.deviceIds.isNotEmpty) {
-        _change(() {
-          _checkingPeers = true;
-          _visibleChecks.addAll(_peerState.deviceIds);
-        });
-      }
-    }
-    for (final id in _probes.keys) {
-      _generations[id] = (_generations[id] ?? 0) + 1;
-    }
-    _probes.clear();
-    if (_refreshInterrupt?.isCompleted == false) {
-      if (_checkingPeers) _queuedRefresh = _RefreshRequest.probe;
-      _refreshInterrupt!.complete();
-    }
+    final lifetime = _lifetime;
+    bool current() => identical(_lifetime, lifetime);
+    final resumed = event == PresenceNetworkEvent.systemWake;
+    if (resumed) _pendingSystemWakes++;
+    _pendingNetworkChanges++;
+    _closeWindow();
+    var recovered = false;
     try {
       if (resumed) {
-        await retryNetworkChangeAfterWake(
+        recovered = await retryNetworkChangeAfterWake(
           () => source.networkChange(resumed: true),
-          shouldRetry: () => _current(source),
-          onFailure: () {
-            if (!_current(source)) return;
-            _change(() {
-              for (final id in _peerState.deviceIds) {
-                _values[id] = PeerPresence.unavailable;
-              }
-              _checkingPeers = false;
-              _visibleChecks.clear();
-            });
-          },
+          shouldRetry: current,
+          onFailure: () => debugPrint('Could not invalidate status on wake'),
         );
       } else {
         await source.networkChange(resumed: false);
+        recovered = true;
       }
     } finally {
-      if (resumed && _current(source)) {
-        _pendingSystemWakes--;
-        if (_pendingSystemWakes == 0) {
-          _snapshotToken = Object();
-          _queuedRefresh = null;
-          unawaited(readCurrentSnapshot());
-          unawaited(requestPeerProbes());
-        }
+      if (current()) {
+        if (resumed) _pendingSystemWakes--;
+        _pendingNetworkChanges--;
+        if (recovered && _canCheck) unawaited(requestPeerProbes());
       }
     }
-    if (!resumed && _current(source)) unawaited(readCurrentSnapshot());
   }
 
   void reset() {
+    _visible = false;
+    _closeWindow(notify: false);
     _lifetime = Object();
     _snapshotToken = Object();
     _node = null;
     _devices = null;
-    _monitoringNode = null;
-    _monitoringEnabled = false;
+    _watching = false;
     _monitoringRetry?.cancel();
-    _snapshotRetry?.cancel();
     for (final timer in _infoRetries.values) {
       timer.cancel();
     }
     _infoRetries.clear();
     _pendingInfo.clear();
     _updatingInfo.clear();
-    _expiredRevision = null;
     _appliedRevision = BigInt.zero;
-    _monitoringTail = Future.value();
-    if (_refreshInterrupt?.isCompleted == false) _refreshInterrupt!.complete();
-    _refreshInterrupt = null;
-    _probes.clear();
-    _generations.clear();
-    _values.clear();
-    _visibleChecks.clear();
-    _snapshotChecks.clear();
     _trustPending.clear();
-    _probing = false;
-    _checkingPeers = false;
-    _queuedRefresh = null;
     _pendingSystemWakes = 0;
+    _pendingNetworkChanges = 0;
   }
 
   @override
@@ -251,13 +224,27 @@ class PresenceController extends ChangeNotifier {
     super.dispose();
   }
 
-  void _setPresence(String id, PeerPresence value) {
-    if (_values[id] == value) return;
+  bool _setPresence(String id, PeerPresence? value) {
+    if (_values[id] == value) return false;
+    _failures.remove(id)?.cancel();
+    if (value != PeerPresence.reachable) _proofDeadlines.remove(id);
+    if (value == null) {
+      _values.remove(id);
+      return true;
+    }
     _values[id] = value;
+    if (value == PeerPresence.unavailable) {
+      _failures[id] = Timer(_failureCooldown, () {
+        _failures.remove(id);
+        _values.remove(id);
+        notifyListeners();
+      });
+    }
     recordDiagnostic(
       value == PeerPresence.reachable ? 'online' : 'offline',
       id,
     );
+    return true;
   }
 
   void _queueInfo(
@@ -315,372 +302,291 @@ class PresenceController extends ChangeNotifier {
     }());
   }
 
-  void _applySnapshot(VelaNode source, PresenceSnapshot snapshot) {
-    if (!_alive ||
-        !identical(_node, source) ||
-        !_monitoringRequested ||
-        !identical(_monitoringNode, source) ||
-        !_monitoringEnabled ||
-        _pendingSystemWakes > 0 ||
-        snapshot.revision < _appliedRevision) {
-      return;
-    }
+  void _applySnapshot(
+    VelaNode source,
+    PresenceSnapshot snapshot, {
+    String? failedPeer,
+  }) {
+    if (!monitorEnabled || snapshot.revision < _appliedRevision) return;
+    final sameRevision = snapshot.revision == _appliedRevision;
     _appliedRevision = snapshot.revision;
     final now = proofClockNowNs();
     final clockUnavailable = now == (BigInt.one << 64) - BigInt.one;
-    final changes = <String, PeerPresence>{};
-    final checked = <String>{};
-    final resolved = <String>{};
-    final metadata = <({String id, Object pairingRevision, DeviceInfo info})>[];
-    final unpaired = <({String id, Object pairingRevision})>[];
-    final expired = <String>{};
-    var retryClock = false;
+    var changed = false;
+    var expired = false;
     for (final peer in snapshot.peers) {
       final id = peer.peerId;
       final pairingRevision = _devices!.pairingRevisionFor(id);
-      if (!_peerState.containsDevice(id) ||
-          _trustPending.contains(id) ||
-          pairingRevision == null ||
-          pairingActive(id)) {
-        continue;
-      }
+      if (pairingRevision == null || !_eligible(id)) continue;
+      final check = _probes[id];
       if (peer.unpaired) {
-        unpaired.add((id: id, pairingRevision: pairingRevision));
+        check?.sawEvidence = true;
+        changed = _setPresence(id, null) || changed;
+        unawaited(removeUnpaired(source, id, pairingRevision));
         continue;
       }
       final info = peer.info;
-      if (clockUnavailable && info != null) retryClock = true;
-      if (!clockUnavailable &&
-          info != null &&
-          (peer.proofValidUntilNs == null || now >= peer.proofValidUntilNs!)) {
-        expired.add(id);
+      final until = peer.proofValidUntilNs;
+      // Proofs can renew without a revision bump when device info is unchanged.
+      final knownUntil = _proofDeadlines[id];
+      if (sameRevision &&
+          knownUntil != null &&
+          until != null &&
+          until < knownUntil &&
+          now < knownUntil) {
         continue;
       }
-      final live =
-          info != null &&
-          peer.proofValidUntilNs != null &&
-          now < peer.proofValidUntilNs!;
-      final next = live ? PeerPresence.reachable : PeerPresence.unavailable;
-      if (_values[id] != next) changes[id] = next;
-      resolved.add(id);
-      if (_visibleChecks.contains(id) &&
-          !_probes.containsKey(id) &&
-          (!_checkingPeers || _snapshotChecks.contains(id))) {
-        checked.add(id);
+      if (info != null && until != null && !clockUnavailable && now < until) {
+        _proofDeadlines[id] = until;
+        check?.sawEvidence = true;
+        changed = _setPresence(id, PeerPresence.reachable) || changed;
+        if (_updatingInfo.contains(id) ||
+            _infoRetries.containsKey(id) ||
+            _peerState.reportedName(id) != info.name ||
+            _peerState.deviceType(id) != info.deviceType) {
+          _queueInfo(source, id, pairingRevision, info);
+        }
+      } else {
+        if (info != null) expired = true;
+        // No proof means unknown. Only a current, failed fresh check may
+        // produce a temporary negative result, never a delayed snapshot.
+        if (failedPeer == id &&
+            check != null &&
+            !check.sawEvidence &&
+            !clockUnavailable &&
+            info == null) {
+          changed = _setPresence(id, PeerPresence.unavailable) || changed;
+        } else if (_values[id] == PeerPresence.reachable) {
+          changed = _setPresence(id, null) || changed;
+        }
       }
-      if (live &&
-          (_updatingInfo.contains(id) ||
-              _infoRetries.containsKey(id) ||
-              _peerState.reportedName(id) != info.name ||
-              _peerState.deviceType(id) != info.deviceType)) {
-        metadata.add((id: id, pairingRevision: pairingRevision, info: info));
-      }
     }
-    if (changes.isNotEmpty ||
-        checked.isNotEmpty ||
-        expired.isNotEmpty ||
-        resolved.any(_snapshotChecks.contains)) {
-      _change(() {
-        changes.forEach(_setPresence);
-        _snapshotChecks.removeAll(resolved);
-        _snapshotChecks.addAll(expired);
-        _visibleChecks.removeAll(checked);
-        _visibleChecks.addAll(expired);
-        if (_visibleChecks.isEmpty) _checkingPeers = false;
-      });
-    }
-    for (final value in metadata) {
-      _queueInfo(source, value.id, value.pairingRevision, value.info);
-    }
-    for (final value in unpaired) {
-      unawaited(removeUnpaired(source, value.id, value.pairingRevision));
-    }
-    if (expired.isNotEmpty) {
-      final retryImmediately = _expiredRevision != snapshot.revision;
+    if (clockUnavailable && expired) {
+      _scheduleSnapshotRead(source, const Duration(milliseconds: 250));
+    } else if (expired && _expiredRevision != snapshot.revision) {
       _expiredRevision = snapshot.revision;
-      _scheduleSnapshotRead(
-        source,
-        retryImmediately ? Duration.zero : const Duration(milliseconds: 100),
-      );
-    } else {
-      _expiredRevision = null;
-      if (retryClock) {
-        _scheduleSnapshotRead(source, const Duration(milliseconds: 250));
-      }
+      _scheduleSnapshotRead(source, Duration.zero);
     }
+    if (changed) notifyListeners();
   }
 
-  Future<void> _readCurrentSnapshot(VelaNode source) async {
-    final snapshotToken = _snapshotToken;
+  Future<void> _readCurrentSnapshot(
+    VelaNode source, {
+    String? failedPeer,
+  }) async {
+    final token = _snapshotToken;
+    final PresenceSnapshot snapshot;
     try {
-      final snapshot = await source.waitPresenceSnapshot(
-        afterRevision: BigInt.zero,
-      );
-      if (identical(snapshotToken, _snapshotToken)) {
-        _applySnapshot(source, snapshot);
-      }
+      snapshot = await source.waitPresenceSnapshot(afterRevision: BigInt.zero);
     } catch (e) {
-      if (_alive && identical(_node, source)) {
+      if (identical(token, _snapshotToken)) {
         debugPrint('Could not read device status: ${e.runtimeType}');
         _scheduleSnapshotRead(source, const Duration(milliseconds: 250));
       }
+      return;
+    }
+    if (identical(token, _snapshotToken)) {
+      _applySnapshot(source, snapshot, failedPeer: failedPeer);
     }
   }
 
   void _scheduleSnapshotRead(VelaNode source, Duration delay) {
     _snapshotRetry?.cancel();
     _snapshotRetry = Timer(delay, () {
-      if (_alive && identical(_node, source)) {
+      if (_current(source) && monitorEnabled) {
         unawaited(_readCurrentSnapshot(source));
       }
     });
   }
 
+  // A wait already in FFI cannot be cancelled. Reuse it across windows,
+  // discarding stale deliveries rather than stacking new long polls.
   Future<void> _watchSnapshotUpdates(VelaNode source) async {
     final lifetime = _lifetime;
+    _watching = true;
     var revision = BigInt.zero;
-    while (_current(source) && identical(lifetime, _lifetime)) {
-      try {
-        final snapshotToken = _snapshotToken;
-        final snapshot = await source.waitPresenceSnapshot(
-          afterRevision: revision,
-        );
-        if (!_alive || !identical(_node, source)) return;
-        if (!identical(snapshotToken, _snapshotToken)) {
+    try {
+      while (identical(lifetime, _lifetime) && monitorEnabled) {
+        final token = _snapshotToken;
+        final PresenceSnapshot snapshot;
+        try {
+          snapshot = await source.waitPresenceSnapshot(afterRevision: revision);
+        } catch (e) {
+          if (!identical(lifetime, _lifetime) || !monitorEnabled) return;
+          debugPrint('Device status stream failed: ${e.runtimeType}');
+          _watchRetry = Timer(const Duration(seconds: 1), () {
+            unawaited(_watchSnapshotUpdates(source));
+          });
+          return;
+        }
+        if (!identical(token, _snapshotToken)) {
           revision = BigInt.zero;
           continue;
         }
-        if (snapshot.revision > revision) revision = snapshot.revision;
+        revision = snapshot.revision;
         _applySnapshot(source, snapshot);
-      } catch (e) {
-        if (!_alive || !identical(_node, source)) return;
-        debugPrint('Device status stream failed: ${e.runtimeType}');
-        revision = BigInt.zero;
-        await Future<void>.delayed(const Duration(seconds: 1));
       }
-    }
-  }
-
-  Future<void> _syncMonitoring() async {
-    final source = _node;
-    if (!_alive || source == null) return;
-    final previous = _monitoringTail;
-    final complete = Completer<void>();
-    _monitoringTail = complete.future;
-    await previous;
-    try {
-      if (!_alive || !identical(_node, source)) return;
-      final enabled = _monitoringRequested;
-      await source.setPresenceMonitoring(enabled: enabled);
-      if (!_alive || !identical(_node, source)) return;
-      _monitoringNode = source;
-      _monitoringEnabled = enabled;
-      if (enabled && _monitoringRequested)
-        unawaited(_readCurrentSnapshot(source));
     } finally {
-      complete.complete();
+      if (identical(lifetime, _lifetime)) _watching = false;
     }
   }
 
-  void _requestMonitoring() {
-    _prepareMonitoring();
-    final source = _node;
-    _monitoringRetry?.cancel();
-    unawaited(
-      _syncMonitoring()
-          .then((_) {
-            if (_alive &&
-                source != null &&
-                identical(_node, source) &&
-                identical(_monitoringNode, source) &&
-                _monitoringEnabled &&
-                _monitoringRequested &&
-                _checkingPeers &&
-                !_probing) {
-              unawaited(requestPeerProbes());
-            }
-          })
-          .catchError((Object e) {
-            debugPrint('Could not update device monitoring: ${e.runtimeType}');
-            if (_alive && source != null && identical(_node, source)) {
-              _monitoringRetry = Timer(
-                const Duration(seconds: 1),
-                _requestMonitoring,
-              );
-            }
-          }),
-    );
+  Completer<bool> _openWindow(VelaNode source) {
+    _deadline?.cancel();
+    _deadline = Timer(_windowDuration, _closeWindow);
+    final active = _window;
+    if (active != null) return active;
+    final window = _window = Completer<bool>();
+    _queueMonitoring(source, window);
+    return window;
   }
 
-  void _prepareMonitoring() {
+  void _closeWindow({bool notify = true}) {
+    final window = _window;
+    if (window == null) return;
+    _window = null;
+    if (!window.isCompleted) window.complete(false);
+    _deadline?.cancel();
+    _snapshotRetry?.cancel();
+    _watchRetry?.cancel();
     _snapshotToken = Object();
-    if (!_alive || _monitoringRequested) return;
-    _monitoringEnabled = false;
-    _change(() {
-      _values.clear();
-      _snapshotChecks.clear();
-      _visibleChecks.addAll(_peerState.deviceIds);
-      _checkingPeers = false;
+    _expiredRevision = null;
+    for (final check in _probes.values) {
+      check.done.complete();
+    }
+    _probes.clear();
+    _visibleChecks.clear();
+    _groupChecks = 0;
+    for (final timer in _failures.values) {
+      timer.cancel();
+    }
+    _failures.clear();
+    _values.clear();
+    _proofDeadlines.clear();
+    _queueMonitoring(_node!, null);
+    if (notify) notifyListeners();
+  }
+
+  // Pair each enable with an ordered stop, even when the enable returns
+  // after hiding, detaching or opening another window on the same node.
+  void _queueMonitoring(
+    VelaNode source,
+    Completer<bool>? window, {
+    bool retry = true,
+  }) {
+    _monitoringRetry?.cancel();
+    final previous = _monitoringTails[source] ?? Future<void>.value();
+    final lifetime = _lifetime;
+    bool current() =>
+        identical(lifetime, _lifetime) && identical(window, _window);
+    _monitoringTails[source] = previous.then((_) async {
+      if (window != null && !current()) return;
+      try {
+        await source.setPresenceMonitoring(enabled: window != null);
+      } catch (e) {
+        debugPrint('Could not update device monitoring: ${e.runtimeType}');
+        if (current() && retry) {
+          _monitoringRetry = Timer(const Duration(seconds: 1), () {
+            if (current()) _queueMonitoring(source, window, retry: false);
+          });
+        } else if (current() && window != null) {
+          _closeWindow();
+        }
+        return;
+      }
+      if (window == null || !current()) return;
+      window.complete(true);
+      if (_watching) {
+        unawaited(_readCurrentSnapshot(source));
+      } else {
+        unawaited(_watchSnapshotUpdates(source));
+      }
     });
   }
 
-  Future<void> requestPeerProbe(String id) async {
-    final source = _node;
-    if (source == null) return;
-    await _monitoringTail;
-    if (!_current(source) ||
-        !_monitoringRequested ||
-        !identical(_monitoringNode, source) ||
-        !_monitoringEnabled ||
-        _pendingSystemWakes > 0 ||
-        !_peerState.containsDevice(id) ||
-        _trustPending.contains(id) ||
-        pairingActive(id) ||
-        _probes.containsKey(id)) {
-      return;
-    }
-    recordDiagnostic('manualRefresh', id);
-    final task = _startPeerProbe(source, id);
-    _change(() => _visibleChecks.add(id));
+  Future<void> requestPeerProbe(String id, {bool userInitiated = true}) async {
+    if (!_canCheck || !_eligible(id) || _probes.containsKey(id)) return;
+    if (userInitiated) recordDiagnostic('manualRefresh', id);
+    final source = _node!;
+    final task = _startCheck(source, id, _openWindow(source), group: false);
+    notifyListeners();
     await task;
   }
 
-  Future<void> _startPeerProbe(VelaNode source, String id) {
-    final pairingRevision = _devices!.pairingRevisionFor(id);
-    final generation = (_generations[id] ?? 0) + 1;
-    _generations[id] = generation;
-    bool current() =>
-        _current(source) &&
-        _peerState.containsDevice(id) &&
-        _devices!.isCurrentPairingRevision(id, pairingRevision) &&
-        _generations[id] == generation;
-    late final Future<void> task;
-    task =
-        (() async {
-          try {
-            await source.checkPeerFresh(peerId: id);
-          } catch (_) {
-          } finally {
-            if (current()) await _readCurrentSnapshot(source);
-          }
-        })().whenComplete(() {
-          if (!identical(_probes[id], task)) return;
-          _probes.remove(id);
-          if (current() &&
-              _visibleChecks.contains(id) &&
-              !_snapshotChecks.contains(id) &&
-              !_trustPending.contains(id) &&
-              _pendingSystemWakes == 0) {
-            _change(() {
-              _visibleChecks.remove(id);
-              if (_visibleChecks.isEmpty) _checkingPeers = false;
-            });
-          }
-        });
-    _probes[id] = task;
-    return task;
+  Future<void> requestPeerProbes({bool userInitiated = false}) async {
+    if (!_canCheck || _peerState.deviceIds.isEmpty) return;
+    if (userInitiated) recordDiagnostic('manualRefresh');
+    final source = _node!;
+    final tasks = <Future<void>>[];
+    Completer<bool>? window;
+    for (final id in _peerState.deviceIds) {
+      if (!_eligible(id)) continue;
+      final existing = _probes[id];
+      if (existing != null) {
+        if (!existing.group) {
+          existing.group = true;
+          _groupChecks++;
+        }
+        tasks.add(existing.done.future);
+      } else {
+        window ??= _openWindow(source);
+        tasks.add(_startCheck(source, id, window, group: true));
+      }
+    }
+    if (tasks.isEmpty) return;
+    notifyListeners();
+    await Future.wait(tasks);
   }
 
-  Future<void> requestPeerProbes({bool userInitiated = false}) async {
-    final activeNode = _node;
-    if (!_alive ||
-        !_monitoringRequested ||
-        activeNode == null ||
-        _peerState.deviceIds.isEmpty ||
-        _pendingSystemWakes > 0) {
-      return;
-    }
-    if (userInitiated) recordDiagnostic('manualRefresh');
-    if (_probing) {
-      _queuedRefresh = _RefreshRequest.probe;
-      if (_refreshInterrupt?.isCompleted == false) {
-        _refreshInterrupt!.complete();
-      }
-      _change(() {
-        _checkingPeers = true;
-        _visibleChecks.addAll(_peerState.deviceIds);
-      });
-      return;
-    }
+  Future<void> _startCheck(
+    VelaNode source,
+    String id,
+    Completer<bool> window, {
+    required bool group,
+  }) {
+    final check = _probes[id] = _PeerCheck(group);
+    if (group) _groupChecks++;
+    _visibleChecks.add(id);
+    if (_values[id] == PeerPresence.unavailable) _setPresence(id, null);
+    unawaited(_runCheck(source, id, check, window));
+    return check.done.future;
+  }
 
-    _change(() {
-      _probing = true;
-      _checkingPeers = true;
-      _visibleChecks.addAll(_peerState.deviceIds);
-    });
-    final interrupt = Completer<void>();
-    _refreshInterrupt = interrupt;
-    final ids = _peerState.deviceIds.toList();
-    final deferred = <String>{};
-    Future<void> worker(String id) async {
-      if (!_alive ||
-          !_monitoringRequested ||
-          interrupt.isCompleted ||
-          !_peerState.containsDevice(id)) {
-        return;
-      }
-      if (_trustPending.contains(id)) {
-        deferred.add(id);
-        return;
-      }
-      if (interrupt.isCompleted) return;
-      final task = _startPeerProbe(activeNode, id);
-      await Future.any([task, interrupt.future]);
-    }
-
+  Future<void> _runCheck(
+    VelaNode source,
+    String id,
+    _PeerCheck check,
+    Completer<bool> window,
+  ) async {
+    final revision = _devices!.pairingRevisionFor(id);
+    bool current() =>
+        identical(_probes[id], check) &&
+        _devices!.isCurrentPairingRevision(id, revision) &&
+        _eligible(id);
     try {
-      await Future.any([_monitoringTail, interrupt.future]);
-      if (!_alive ||
-          !identical(_node, activeNode) ||
-          !_monitoringRequested ||
-          interrupt.isCompleted) {
-        return;
+      if (!await window.future || !current()) return;
+      var failed = false;
+      try {
+        await source.checkPeerFresh(peerId: id);
+      } catch (_) {
+        failed = true;
       }
-      if (!identical(_monitoringNode, activeNode) || !_monitoringEnabled) {
-        deferred.addAll(ids);
-        _requestMonitoring();
-        return;
+      if (current()) {
+        await _readCurrentSnapshot(source, failedPeer: failed ? id : null);
       }
-      await Future.wait(ids.map(worker));
     } finally {
-      if (identical(_refreshInterrupt, interrupt)) {
-        _refreshInterrupt = null;
-        if (_alive && _pendingSystemWakes > 0) {
-          _probing = false;
-        } else if (_alive) {
-          if (_checkingPeers || _visibleChecks.isNotEmpty) {
-            _change(() {
-              _probing = false;
-              if (!interrupt.isCompleted) {
-                _visibleChecks.removeWhere(
-                  (id) =>
-                      !_trustPending.contains(id) &&
-                      !deferred.contains(id) &&
-                      !_snapshotChecks.contains(id) &&
-                      !_probes.containsKey(id),
-                );
-                if (_visibleChecks.isEmpty) _checkingPeers = false;
-              } else if (_visibleChecks.isEmpty) {
-                _checkingPeers = false;
-              }
-            });
-          } else {
-            _probing = false;
-          }
-          if (interrupt.isCompleted) {
-            _queuedRefresh ??= _RefreshRequest.snapshot;
-          }
-          final queued = _queuedRefresh;
-          _queuedRefresh = null;
-          if (queued == _RefreshRequest.probe) {
-            unawaited(requestPeerProbes());
-          } else if (queued == _RefreshRequest.snapshot) {
-            unawaited(readCurrentSnapshot());
-          }
-        } else {
-          _probing = false;
-        }
+      if (identical(_probes[id], check)) {
+        _finishCheck(id);
+        notifyListeners();
       }
     }
+  }
+
+  void _finishCheck(String id) {
+    final check = _probes.remove(id);
+    if (check == null) return;
+    if (check.group) _groupChecks--;
+    _visibleChecks.remove(id);
+    check.done.complete();
   }
 }

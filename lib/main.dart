@@ -26,6 +26,7 @@ import 'src/rust/frb_generated.dart';
 import 'l10n/generated/app_localizations.dart';
 import 'peer_state.dart';
 import 'app_runtime.dart';
+import 'node_activity.dart';
 import 'presence_controller.dart';
 import 'content_kind.dart';
 import 'transfer_failure.dart';
@@ -320,7 +321,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   VelaNode? get node => runtime.node;
   TransferJob? activeTransfer;
   FolderArchiveJob? folderJob;
-  bool folderOperation = false;
+  bool _folderOperation = false;
+  bool get folderOperation => _folderOperation;
+  set folderOperation(bool value) {
+    _folderOperation = value;
+    _workChanged();
+  }
+
   SharedPreferences? prefs;
   PairedDevices? get pairedDevices => runtime.devices;
   PeerState get peerState => pairedDevices?.state ?? PeerState();
@@ -351,14 +358,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   int windowVisibilityRevision = 0;
   bool get presenceVisible =>
       isPresenceVisible(presenceLifecycle, windowHidden: presenceWindowHidden);
-  bool get monitorPresence => shouldMonitorPresence(
-    presenceLifecycle,
-    windowHidden: presenceWindowHidden,
-    monitorWhileHidden: DesktopPlatform.isDesktop,
-    androidBackgroundReceive:
-        Platform.isAndroid &&
-        BackgroundReceiving.androidService.enabled(prefs, widget.profile),
-  );
+  final _nodeActivity = NodeActivity();
+  bool _receiveSleeping = false;
+  int _receivePolicyRevision = 0;
+
+  void _visibilityChanged(bool wasVisible) {
+    if (wasVisible != presenceVisible) {
+      presenceController.requestMonitoring(enabled: presenceVisible);
+    }
+    _workChanged();
+  }
+
   IncomingOfferPrompt? incomingPrompt;
   final Queue<_DiagnosticEntry> diagnosticEvents = Queue();
   late final diagnosticJournal = _createDiagnosticJournal(widget.profile);
@@ -378,12 +388,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   String systemDeviceName = '设备';
   String deviceType = 'other';
   String? error;
-  bool contentOperationActive = false;
+  bool _contentOperationActive = false;
+  bool get contentOperationActive => _contentOperationActive;
+  set contentOperationActive(bool active) {
+    if (active == _contentOperationActive) return;
+    _contentOperationActive = active;
+    progressTimer?.cancel();
+    progressTimer = active && !disposed
+        ? Timer.periodic(const Duration(milliseconds: 300), _refreshProgress)
+        : null;
+    _workChanged();
+  }
+
   bool _publishedLiveActivity = false;
   late final PairingSessions pairings = PairingSessions(
     currentDevices: () => mounted ? pairedDevices : null,
     localInfo: () => DeviceInfo(name: deviceName, deviceType: deviceType),
-    onPairingStarted: (id) => presenceController.pairingStarted(id),
+    onPairingStarted: (id) {
+      presenceController.pairingStarted(id);
+      _workChanged();
+    },
   );
   String? activePairingPeer;
   bool _addDeviceDialogShowing = false;
@@ -461,6 +485,38 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   late final historyStore = TransferHistoryStore(widget.profile);
   bool _receiveRecoveryScanned = false;
 
+  bool _workScheduled = false;
+  Completer<void>? _receiveCanStart;
+
+  // Only actual transitions schedule work. Multiple mutations in one stack
+  // frame (e.g. replacing a send with a retry prompt) are one transition.
+  void _workChanged() {
+    if (_workScheduled || disposed) return;
+    _workScheduled = true;
+    scheduleMicrotask(() {
+      _workScheduled = false;
+      if (!mounted || disposed) return;
+      if (!contentOperationActive && !_confirmedShareActive) {
+        _receiveCanStart?.complete();
+        _receiveCanStart = null;
+      }
+      if (!updates.installing) unawaited(updates.setBusy(_updateBusy));
+      _maybePromptForUpdate();
+      if (_confirmedShareAvailable && startup == null) {
+        unawaited(_sendNextConfirmedShare());
+      }
+      final current = node;
+      if (current != null && !shuttingDown) {
+        _nodeActivity.update(
+          current,
+          background: !presenceVisible,
+          sleeping:
+              _receiveSleeping && canRestartNode && !_confirmedShareActive,
+        );
+      }
+    });
+  }
+
   bool get _updateBusy =>
       !canRestartNode ||
       startup != null ||
@@ -496,6 +552,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _updatePromptPending = false;
     } else if (lastUpdateState == AppUpdateState.downloading) {
       _updatePromptPending = true;
+    }
+    if (lastUpdateState == AppUpdateState.installing && !updates.installing) {
+      _workChanged();
     }
     lastUpdateState = updates.state;
     setState(() {});
@@ -554,6 +613,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         }
         if (call.method == 'openAddDevice') {
           unawaited(_addDevice());
+          return null;
+        }
+        if (call.method == 'receivePolicyChanged' && Platform.isAndroid) {
+          _receivePolicyRevision++;
+          _receiveSleeping = call.arguments == true;
+          _workChanged();
           return null;
         }
         if (call.method == 'backgroundPreferenceChanged' &&
@@ -643,23 +708,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         }
         if (call.method == 'hidden') {
           windowVisibilityRevision++;
-          final wasMonitoring = monitorPresence;
+          final wasVisible = presenceVisible;
           foreground = false;
           presenceWindowHidden = true;
           incomingPrompt?.becameHidden();
-          if (wasMonitoring != monitorPresence)
-            presenceController.requestMonitoring(enabled: monitorPresence);
+          _visibilityChanged(wasVisible);
         }
         if (call.method == 'visible') {
           unawaited(_refreshBackgroundAvailability());
           windowVisibilityRevision++;
-          final wasMonitoring = monitorPresence;
-          final wasHidden = !presenceVisible;
+          final wasVisible = presenceVisible;
+          final wasHidden = !wasVisible;
           presenceWindowHidden = false;
           foreground = true;
           unawaited(_showLegacyPairingNotice());
-          if (wasMonitoring != monitorPresence)
-            presenceController.requestMonitoring(enabled: monitorPresence);
+          _visibilityChanged(wasVisible);
           incomingPrompt?.becameVisible();
           if (shouldRefreshForVisibility(
             visible: presenceVisible,
@@ -713,100 +776,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (Platform.isAndroid) unawaited(_showPendingReceipt());
       unawaited(_takePendingShare());
     }
-    progressTimer = Timer.periodic(const Duration(milliseconds: 300), (_) {
-      if (!updates.installing) unawaited(updates.setBusy(_updateBusy));
-      _maybePromptForUpdate();
-      if (_confirmedShareAvailable) unawaited(_sendNextConfirmedShare());
-      final job = activeTransfer;
-      if (!mounted ||
-          !contentOperationActive ||
-          (job == null && !processingLocalContent)) {
-        return;
-      }
-      final p = job?.progress();
-      final routeChanged = p != null && p.path != connectionRoute;
-      final done = p?.done.toInt() ?? 0;
-      final total = p?.total.toInt() ?? 0;
-      final value = processingLocalContent || total == 0
-          ? null
-          : (done / total).clamp(0.0, 1.0);
-      final started = !processingLocalContent && done > 0 && !hasTransferred;
-      final rateBytes = transferRateBytes(
-        sending: sendingTo != null,
-        transferred: done,
-        udpBytesSent: p?.udpBytesSent.toInt() ?? 0,
-      );
-      if (started) {
-        transferRate = TransferRate(initialBytes: rateBytes);
-        transferClock = Stopwatch()..start();
-      }
-      final updatedRate =
-          !started &&
-          (transferRate?.update(
-                rateBytes,
-                transferClock?.elapsedMilliseconds ?? 0,
-              ) ??
-              false);
-      if (!processingLocalContent &&
-          (value != transferProgress ||
-              updatedRate ||
-              started ||
-              routeChanged)) {
-        setState(() {
-          if (routeChanged) connectionRoute = p.path;
-          transferProgress = value;
-          transferredBytes = done;
-          totalBytes = total;
-          if (started) hasTransferred = true;
-          if (sendingTo case final target?) {
-            activity = hasTransferred
-                ? t.sendingTo(target)
-                : connectionRoute.isNotEmpty
-                ? t.waitingForRecipient(target)
-                : t.connectingTo(target);
-          }
-        });
-      }
-      final now = DateTime.now().millisecondsSinceEpoch;
-      if (Platform.isAndroid && now - lastSystemTransferUpdate >= 1000) {
-        lastSystemTransferUpdate = now;
-        final status = cancelling
-            ? t.cancelling
-            : hasTransferred ||
-                  contentProcessing == ContentProcessing.savingReceived
-            ? t.notificationTransferring
-            : processingLocalContent
-            ? contentProcessingLabel!
-            : t.connectingShort;
-        unawaited(
-          backgroundChannel
-              .invokeMethod<void>('transfer', {
-                'title': status,
-                'sourceType': sendingTo != null
-                    ? deviceType
-                    : notificationPeerType,
-                'destinationType': sendingTo != null
-                    ? notificationPeerType
-                    : deviceType,
-                'shortText': status == t.notificationTransferring
-                    ? t.notificationTransferringShort
-                    : status,
-                'id': notificationTransferId,
-                'cancel': t.cancel,
-                'cancelling': cancelling,
-                'progress':
-                    !processingLocalContent && hasTransferred && value != null
-                    ? (value * 100).floor()
-                    : null,
-              })
-              .catchError((Object e) {
-                debugPrint(
-                  'Could not update transfer notification: ${e.runtimeType}',
-                );
-              }),
-        );
-      }
-    });
     if (DesktopPlatform.isDesktop) unawaited(_syncInitialWindowVisibility());
     if (Platform.isMacOS) {
       unawaited(
@@ -822,17 +791,104 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _startNode();
   }
 
+  void _refreshProgress(Timer _) {
+    final job = activeTransfer;
+    if (!mounted ||
+        !contentOperationActive ||
+        (job == null && !processingLocalContent)) {
+      return;
+    }
+    final p = job?.progress();
+    final routeChanged = p != null && p.path != connectionRoute;
+    final done = p?.done.toInt() ?? 0;
+    final total = p?.total.toInt() ?? 0;
+    final value = processingLocalContent || total == 0
+        ? null
+        : (done / total).clamp(0.0, 1.0);
+    final started = !processingLocalContent && done > 0 && !hasTransferred;
+    final rateBytes = transferRateBytes(
+      sending: sendingTo != null,
+      transferred: done,
+      udpBytesSent: p?.udpBytesSent.toInt() ?? 0,
+    );
+    if (started) {
+      transferRate = TransferRate(initialBytes: rateBytes);
+      transferClock = Stopwatch()..start();
+    }
+    final updatedRate =
+        !started &&
+        (transferRate?.update(
+              rateBytes,
+              transferClock?.elapsedMilliseconds ?? 0,
+            ) ??
+            false);
+    if (!processingLocalContent &&
+        (value != transferProgress || updatedRate || started || routeChanged)) {
+      setState(() {
+        if (routeChanged) connectionRoute = p.path;
+        transferProgress = value;
+        transferredBytes = done;
+        totalBytes = total;
+        if (started) hasTransferred = true;
+        if (sendingTo case final target?) {
+          activity = hasTransferred
+              ? t.sendingTo(target)
+              : connectionRoute.isNotEmpty
+              ? t.waitingForRecipient(target)
+              : t.connectingTo(target);
+        }
+      });
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (Platform.isAndroid && now - lastSystemTransferUpdate >= 1000) {
+      lastSystemTransferUpdate = now;
+      final status = cancelling
+          ? t.cancelling
+          : hasTransferred ||
+                contentProcessing == ContentProcessing.savingReceived
+          ? t.notificationTransferring
+          : processingLocalContent
+          ? contentProcessingLabel!
+          : t.connectingShort;
+      unawaited(
+        backgroundChannel
+            .invokeMethod<void>('transfer', {
+              'title': status,
+              'sourceType': sendingTo != null
+                  ? deviceType
+                  : notificationPeerType,
+              'destinationType': sendingTo != null
+                  ? notificationPeerType
+                  : deviceType,
+              'shortText': status == t.notificationTransferring
+                  ? t.notificationTransferringShort
+                  : status,
+              'id': notificationTransferId,
+              'cancel': t.cancel,
+              'cancelling': cancelling,
+              'progress':
+                  !processingLocalContent && hasTransferred && value != null
+                  ? (value * 100).floor()
+                  : null,
+            })
+            .catchError((Object e) {
+              debugPrint(
+                'Could not update transfer notification: ${e.runtimeType}',
+              );
+            }),
+      );
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final wasMonitoring = monitorPresence;
     final wasVisible = presenceVisible;
     presenceLifecycle = state;
     if (foreground != (state == AppLifecycleState.resumed)) {
       windowVisibilityRevision++;
     }
-    if (wasMonitoring != monitorPresence)
-      presenceController.requestMonitoring(enabled: monitorPresence);
     foreground = state == AppLifecycleState.resumed;
+    _visibilityChanged(wasVisible);
     if (foreground) {
       if (pairedDevices != null) unawaited(_publishShareTargets());
       unawaited(_refreshBackgroundAvailability());
@@ -1031,11 +1087,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final recipient = _dropRecipient(details.globalPosition);
     setState(() => dropHover = false);
     _dropsInProgress++;
+    _workChanged();
     return _dropReads = _dropReads.then((_) async {
       try {
         await _queueDrop(details.files, recipient);
       } finally {
         _dropsInProgress--;
+        _workChanged();
       }
     });
   }
@@ -1070,6 +1128,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       );
     }
     _dropsInProgress++;
+    _workChanged();
     try {
       final error = await _queueDrop(
         items,
@@ -1079,6 +1138,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (error != null) throw PlatformException(code: 'send', message: error);
     } finally {
       _dropsInProgress--;
+      _workChanged();
     }
   }
 
@@ -1286,6 +1346,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       });
     } finally {
       _confirmedShareActive = false;
+      _workChanged();
       _confirmedServiceRequest = null;
       _confirmedServiceJob = null;
       _cancelledConfirmedRequests.clear();
@@ -1361,8 +1422,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     startupRetry?.cancel();
     final attempt = _startNodeAttempt();
     startup = attempt;
+    _workChanged();
     return attempt.whenComplete(() {
       if (identical(startup, attempt)) startup = null;
+      _workChanged();
     });
   }
 
@@ -1386,11 +1449,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           windowShown != false) {
         return;
       }
-      final wasMonitoring = monitorPresence;
+      final wasVisible = presenceVisible;
       foreground = false;
       presenceWindowHidden = true;
-      if (wasMonitoring != monitorPresence)
-        presenceController.requestMonitoring(enabled: monitorPresence);
+      _visibilityChanged(wasVisible);
     } catch (e) {
       debugPrint('Could not read window visibility: ${e.runtimeType}');
     }
@@ -1578,12 +1640,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
       unawaited(n.waitUntilOnline());
       unawaited(_listenForIncomingRequests(n));
-      try {
-        await presenceController.syncMonitoring(enabled: monitorPresence);
-      } catch (e) {
-        debugPrint('Could not update device monitoring: ${e.runtimeType}');
-        presenceController.requestMonitoring(enabled: monitorPresence);
-      }
+      presenceController.requestMonitoring(enabled: presenceVisible);
       unawaited(presenceController.requestPeerProbes());
     } catch (e) {
       if (mounted && error != e.toString()) _showStartupFailure(e);
@@ -1745,12 +1802,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         if (deviceCodeRoute != null && deviceCodeRoute.isActive) {
           deviceCodeRoute.navigator?.removeRoute(deviceCodeRoute);
         }
-        unawaited(presenceController.readCurrentSnapshot());
+        unawaited(
+          presenceController.requestPeerProbe(id, userInitiated: false),
+        );
         _message(t.addedPeer(device.name), kind: NoticeKind.success);
       }
     } catch (e) {
       debugPrint('Could not send pairing reply: ${e.runtimeType}');
       if (mounted) _message(t.pairFailed, kind: NoticeKind.error);
+    } finally {
+      _workChanged();
     }
   }
 
@@ -1784,6 +1845,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           } else if (queued < 16) {
             queued++;
             incomingOffersPending++;
+            _workChanged();
             offers.add((offer: offer, info: info));
           } else {
             unawaited(offer.decline());
@@ -1822,6 +1884,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         }
       } finally {
         incomingOffersPending--;
+        _workChanged();
       }
     }
   }
@@ -1868,7 +1931,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     try {
       while ((contentOperationActive || _confirmedShareActive) &&
           currentNode()) {
-        await Future<void>.delayed(const Duration(milliseconds: 200));
+        await (_receiveCanStart ??= Completer<void>()).future;
       }
       if (!currentNode()) return;
       if (Platform.isMacOS &&
@@ -1953,7 +2016,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         return;
       }
       while (contentOperationActive && currentNode()) {
-        await Future<void>.delayed(const Duration(milliseconds: 200));
+        await (_receiveCanStart ??= Completer<void>()).future;
       }
       if (!currentNode()) return;
       if (!stillAuthorized()) {
@@ -2322,9 +2385,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final devices = pairedDevices;
     if (devices == null || shuttingDown || updates.installing) return;
     setState(() => activePairingPeer = id);
+    _workChanged();
     try {
       final peer = await pairings.request(devices, id);
       if (peer != null && mounted) {
+        unawaited(
+          presenceController.requestPeerProbe(id, userInitiated: false),
+        );
         _message(t.addedPeer(peer.name), kind: NoticeKind.success);
       }
     } catch (e) {
@@ -2341,6 +2408,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     } finally {
       if (mounted) {
         setState(() => activePairingPeer = null);
+        _workChanged();
         unawaited(presenceController.readCurrentSnapshot());
       }
     }
@@ -2444,7 +2512,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final label = switch (value) {
       PeerPresence.reachable => t.reachable,
       PeerPresence.unavailable => t.unreachable,
-      null => checking ? t.checking : t.unknown,
+      null => checking ? t.checking : t.presenceIdle,
     };
     return (value: value, label: label, checking: checking);
   }
@@ -3226,6 +3294,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ? entries.sublist(entries.length - 2000)
         : entries;
     return DiagnosticsSnapshot(
+      activity: await loadNodeActivity(
+        currentNode,
+        android: Platform.isAndroid,
+      ),
       nodeReady: currentNode != null,
       peerCount: peers.length,
       reachableCount: peers.keys
@@ -3280,9 +3352,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     } else if (node == null && startup == null) {
       unawaited(_retryStartup());
     }
-    if (mounted) {
-      await presenceController.syncMonitoring(enabled: monitorPresence);
-    }
+    if (mounted) _workChanged();
   }
 
   BackgroundReceiving? get _backgroundSetting =>
@@ -3305,6 +3375,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final preferences = prefs;
     if (!mounted || setting == null || preferences == null) return;
     final request = ++_backgroundStatusRequest;
+    final policyRevision = _receivePolicyRevision;
     Map<Object?, Object?> status;
     try {
       status = await setting.readStatus();
@@ -3312,6 +3383,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       status = {};
     }
     if (!mounted || request != _backgroundStatusRequest) return;
+    if (Platform.isAndroid &&
+        _receivePolicyRevision == policyRevision &&
+        status.containsKey('receiveSleeping')) {
+      _receiveSleeping = status['receiveSleeping'] == true;
+      _workChanged();
+    }
     final enabled =
         status['enabled'] as bool? ??
         setting.enabled(preferences, widget.profile);
@@ -3405,11 +3482,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       throw RelayBusyException();
     }
     changingRelay = true;
+    _workChanged();
     try {
       await pairedDevices?.idle;
       return await change();
     } finally {
       changingRelay = false;
+      _workChanged();
       if (node == null && startupRetry?.isActive == true) {
         startupRetry?.cancel();
         unawaited(_retryStartup());
@@ -3799,11 +3878,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   Future<T> _duringSendSelection<T>(Future<T> Function() action) async {
     setState(() => activeSendOperations++);
+    _workChanged();
     try {
       return await action();
     } finally {
       if (mounted) {
         setState(() => activeSendOperations--);
+        _workChanged();
       } else {
         activeSendOperations--;
       }
@@ -4081,6 +4162,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _failedSend = null;
       if (identical(pendingShare, session.content.share)) pendingShare = null;
     });
+    _workChanged();
     await _releaseSendSession(session);
   }
 
@@ -4162,6 +4244,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     var resultKind = NoticeKind.success;
     SendRetry? retry;
     activeSendOperations++;
+    _workChanged();
     try {
       if (!mounted) return;
       if (_cancelledConfirmedRequests.contains(serviceRequest)) {
@@ -4277,6 +4360,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
     } finally {
       activeSendOperations--;
+      _workChanged();
       if (!sendCompleted) sendingJob?.cancel();
       if (identical(activeTransfer, sendingJob)) activeTransfer = null;
       if (sendCompleted) {
@@ -4583,6 +4667,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       backgroundChannel.setMethodCallHandler(null);
     }
     progressTimer?.cancel();
+    _receiveCanStart?.complete();
+    _nodeActivity.detach();
     startupRetry?.cancel();
     presenceController.removeListener(_presenceChanged);
     presenceController.dispose();
