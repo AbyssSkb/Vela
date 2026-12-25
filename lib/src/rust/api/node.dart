@@ -45,7 +45,11 @@ abstract class IncomingRequest implements RustOpaqueInterface {
 
   Future<void> declinePairConflict();
 
+  Future<void> defer();
+
   IncomingRequestInfo info();
+
+  bool previouslyAccepted();
 
   Future<String> receiveFile({
     required String directory,
@@ -85,6 +89,13 @@ abstract class TransferJob implements RustOpaqueInterface {
   });
 
   Future<void> sendFiles({required String peerId, required List<String> paths});
+
+  /// Returns true only after a receipt. False means a private copy is queued.
+  Future<bool> submit({
+    required String peerId,
+    required List<String> paths,
+    required String kind,
+  });
 }
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<VelaNode>>
@@ -101,6 +112,8 @@ abstract class VelaNode implements RustOpaqueInterface {
   /// This changes local trust state; it does not perform a network handshake.
   Future<void> beginPairing({required String peerId});
 
+  Future<void> cancelDelivery({required String id});
+
   Future<DeviceInfo> checkPeer({required String peerId});
 
   Future<DeviceInfo> checkPeerFresh({required String peerId});
@@ -109,11 +122,15 @@ abstract class VelaNode implements RustOpaqueInterface {
 
   Future<void> close();
 
+  Future<void> configureDelivery({required String directory});
+
   int diagnosticsConnectedRelayCount();
 
   List<DiagnosticEvent> diagnosticsEvents();
 
   int diagnosticsTotalRelayCount();
+
+  Future<void> dismissDelivery({required String id});
 
   /// Leave isolation and cancel the request, on success or failure.
   /// A successful handshake must first be persisted and synced with `replace_trusted_peers`.
@@ -131,6 +148,8 @@ abstract class VelaNode implements RustOpaqueInterface {
 
   Future<void> replaceTrustedPeers({required List<String> trusted});
 
+  Future<void> retryDelivery({required String id});
+
   Future<bool> revokeIfUnpaired({required String peerId});
 
   Future<void> setDeviceInfo({
@@ -144,6 +163,8 @@ abstract class VelaNode implements RustOpaqueInterface {
     required bool background,
     required bool sleeping,
   });
+
+  Future<OutboxSnapshot> waitOutbox({required BigInt afterRevision});
 
   Future<PresenceSnapshot> waitPresenceSnapshot({
     required BigInt afterRevision,
@@ -266,6 +287,83 @@ class IncomingRequestInfo {
           kind == other.kind &&
           files == other.files &&
           pairing == other.pairing;
+}
+
+class OutboxItem {
+  final String id;
+  final String peerId;
+  final String name;
+  final String kind;
+  final int count;
+  final BigInt size;
+  final BigInt done;
+  final BigInt createdMs;
+  final String status;
+  final BigInt? nextAttemptMs;
+  final String? errorCode;
+
+  const OutboxItem({
+    required this.id,
+    required this.peerId,
+    required this.name,
+    required this.kind,
+    required this.count,
+    required this.size,
+    required this.done,
+    required this.createdMs,
+    required this.status,
+    this.nextAttemptMs,
+    this.errorCode,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      peerId.hashCode ^
+      name.hashCode ^
+      kind.hashCode ^
+      count.hashCode ^
+      size.hashCode ^
+      done.hashCode ^
+      createdMs.hashCode ^
+      status.hashCode ^
+      nextAttemptMs.hashCode ^
+      errorCode.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is OutboxItem &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          peerId == other.peerId &&
+          name == other.name &&
+          kind == other.kind &&
+          count == other.count &&
+          size == other.size &&
+          done == other.done &&
+          createdMs == other.createdMs &&
+          status == other.status &&
+          nextAttemptMs == other.nextAttemptMs &&
+          errorCode == other.errorCode;
+}
+
+class OutboxSnapshot {
+  final BigInt revision;
+  final List<OutboxItem> entries;
+
+  const OutboxSnapshot({required this.revision, required this.entries});
+
+  @override
+  int get hashCode => revision.hashCode ^ entries.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is OutboxSnapshot &&
+          runtimeType == other.runtimeType &&
+          revision == other.revision &&
+          entries == other.entries;
 }
 
 class PeerPresenceSnapshot {

@@ -1,3 +1,4 @@
+mod delivery;
 mod incoming_request;
 mod network;
 mod outgoing_transfer;
@@ -8,7 +9,7 @@ mod request_io;
 mod runtime;
 mod transfer;
 mod transfer_io;
-mod validation;
+pub(crate) mod validation;
 
 use relay::relay_origin;
 pub(crate) use validation::{valid_device_name, valid_device_type};
@@ -32,6 +33,7 @@ pub fn init_app() {
 
 #[frb(opaque)]
 pub struct VelaNode {
+    delivery: delivery::Slot,
     presence: Arc<crate::presence::PresenceManager>,
     power: Arc<relay::RelayPower>,
     endpoint: Endpoint,
@@ -51,6 +53,7 @@ pub struct OutgoingPairing {
 
 #[frb(opaque)]
 pub struct IncomingRequest {
+    delivery: Option<crate::inbox::Claim>,
     _connection: iroh::endpoint::Connection,
     send: Mutex<Option<iroh::endpoint::SendStream>>,
     recv: Mutex<Option<iroh::endpoint::RecvStream>>,
@@ -75,10 +78,11 @@ struct TransferOffer {
 
 #[frb(opaque)]
 pub struct TransferJob {
+    delivery: Option<Arc<delivery::Queue>>,
     activity: Arc<crate::activity::Activity>,
     endpoint: Endpoint,
     trust: SharedTrust,
-    progress: StdMutex<(u64, u64)>,
+    progress: Arc<StdMutex<(u64, u64)>>,
     transfer: StdMutex<TransferState>,
     started: AtomicBool,
     receipt_possible: AtomicBool,
@@ -91,6 +95,25 @@ struct TransferState {
     sending: bool,
     remote_path: String,
     final_udp_bytes_sent: u64,
+}
+
+pub struct OutboxItem {
+    pub id: String,
+    pub peer_id: String,
+    pub name: String,
+    pub kind: String,
+    pub count: u32,
+    pub size: u64,
+    pub done: u64,
+    pub created_ms: u64,
+    pub status: String,
+    pub next_attempt_ms: Option<u64>,
+    pub error_code: Option<String>,
+}
+
+pub struct OutboxSnapshot {
+    pub revision: u64,
+    pub entries: Vec<OutboxItem>,
 }
 
 pub struct TransferProgress {
@@ -282,6 +305,9 @@ impl VelaNode {
             return;
         }
         self.presence.on_network_changed().await;
+        if let Some(queue) = self.delivery.get() {
+            queue.reachable(None).await;
+        }
         self.network_changes
             .send_modify(|revision| *revision = revision.wrapping_add(1));
     }
@@ -297,8 +323,14 @@ impl VelaNode {
 
     pub async fn close(&self) {
         self.transfer_slots.close();
+        if let Some(queue) = self.delivery.get() {
+            queue.stop();
+        }
         self.presence.shutdown().await;
         self.endpoint.close().await;
+        if let Some(queue) = self.delivery.get() {
+            queue.close().await;
+        }
     }
 }
 

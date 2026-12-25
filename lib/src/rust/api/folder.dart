@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `add_tree`, `available_space`, `check_cancel`, `check_space`, `copy_limited`, `create_file`, `file_identity`, `make_subdir`, `open_for_publication`, `open_nofollow`, `pack_folder_with_directory_limit`, `pack_folder`, `preflight_zip`, `rename_exclusive`, `restore_folder`, `space_handle`, `valid_component`, `valid_platform_component`
+// These functions are ignored because they are not marked as `pub`: `add_tree`, `available_space`, `check_cancel`, `check_space`, `copy_limited`, `create_file`, `directory_space`, `file_identity`, `make_subdir`, `open_for_publication`, `open_nofollow`, `pack_folder_with_directory_limit`, `pack_folder`, `preflight_zip`, `rename_exclusive`, `restore_folder`, `space_handle`, `valid_component`, `valid_platform_component`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ZipReader`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `read`, `seek`
 

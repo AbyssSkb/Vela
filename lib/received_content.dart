@@ -47,11 +47,11 @@ receiveAcceptedContent({
   try {
     destination = await storage.receiveDirectory(profile, kind);
   } catch (_) {
-    await _declineUnstartedOffer(offer);
+    await _deferUnstartedOffer(offer);
     rethrow;
   }
   if (!stillAuthorized()) {
-    await offer.decline();
+    await offer.defer();
     return null;
   }
   final ReceiveJournal journal;
@@ -68,12 +68,12 @@ receiveAcceptedContent({
       count: expectedCount,
     );
   } catch (_) {
-    await _declineUnstartedOffer(offer);
+    await _deferUnstartedOffer(offer);
     rethrow;
   }
   try {
     if (!stillAuthorized()) {
-      await offer.decline();
+      await offer.defer();
       await journal.discardIfUncommitted();
       return null;
     }
@@ -129,12 +129,12 @@ receiveAcceptedContent({
   }
 }
 
-Future<void> _declineUnstartedOffer(IncomingRequest offer) async {
+Future<void> _deferUnstartedOffer(IncomingRequest offer) async {
   try {
-    await offer.decline();
+    await offer.defer();
   } catch (error) {
     // Preserve the local preflight error if the sender has already disconnected.
-    debugPrint('Could not decline unstarted receive: ${error.runtimeType}');
+    debugPrint('Could not defer unstarted receive: ${error.runtimeType}');
   }
 }
 

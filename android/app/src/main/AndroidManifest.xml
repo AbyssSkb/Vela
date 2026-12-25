@@ -19,6 +19,8 @@
     <application
         android:label="Vela"
         android:name=".VelaApplication"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@drawable/app_icon">
         <receiver android:name=".OfferActionReceiver" android:exported="false" />
         <receiver android:name=".CompletionExpiryReceiver" android:exported="false" />

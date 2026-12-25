@@ -535,6 +535,83 @@ class AppLocalizationsZh extends AppLocalizations {
   String get relayConnection => '中继';
 
   @override
+  String get outbox => '发件箱';
+
+  @override
+  String queuedFor(String name) {
+    return '已加入发往 $name 的待发送队列';
+  }
+
+  @override
+  String queuedCount(int count) {
+    return '$count 项待发送';
+  }
+
+  @override
+  String get outboxEmpty => '发件箱为空';
+
+  @override
+  String get outboxHint =>
+      '重启后会继续发送。Vela 会在本机的应用私有空间保留待发送内容的副本（包括文字和剪贴板内容），最长 7 天，取消发送即删除。两台设备需同时运行 Vela 且能相互连接。';
+
+  @override
+  String outboxRecipient(String name) {
+    return '发给 $name';
+  }
+
+  @override
+  String get outboxClipboardFile => '剪贴板文件';
+
+  @override
+  String get outboxWaiting => '等待发送';
+
+  @override
+  String get outboxSending => '正在发送';
+
+  @override
+  String get outboxConfirming => '等待接收回执';
+
+  @override
+  String get outboxDelivered => '已送达 · 已收到回执';
+
+  @override
+  String get outboxDeclined => '对方已拒绝';
+
+  @override
+  String get outboxExpired => '已过期';
+
+  @override
+  String get outboxUnknown => '未确认是否送达';
+
+  @override
+  String get outboxReselect => '如需发送，请重新选择内容。';
+
+  @override
+  String outboxAdded(String time) {
+    return '加入时间：$time';
+  }
+
+  @override
+  String outboxNextAttempt(String time) {
+    return '计划重试时间：$time';
+  }
+
+  @override
+  String get outboxRetryNow => '立即重试';
+
+  @override
+  String get outboxRefreshFailed => '无法刷新发件箱，传输状态可能已过时。';
+
+  @override
+  String get outboxCancelFailed => '未能取消发送，请检查传输状态后重试。';
+
+  @override
+  String get outboxRetryFailed => '未能开始重试，请稍后再试。';
+
+  @override
+  String get outboxDismissFailed => '无法删除记录，请重试。';
+
+  @override
   String get transferHistory => '接收记录';
 
   @override

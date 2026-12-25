@@ -15,6 +15,9 @@ use crate::protocol::{alpn, RequestHeader};
 use std::str::FromStr;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+#[path = "node/delivery_tests.rs"]
+mod deliveries;
+
 async fn start_local_test_node(secret: Vec<u8>) -> Result<VelaNode> {
     let key: [u8; 32] = secret
         .try_into()
@@ -45,6 +48,7 @@ fn node_without_listener(endpoint: Endpoint) -> VelaNode {
         device_info.clone(),
     ));
     VelaNode {
+        delivery: Arc::default(),
         power: Arc::new(relay::RelayPower::new(&RelayMap::empty())),
         endpoint,
         trust,
@@ -1516,7 +1520,7 @@ async fn complete_transfer_receipt_survives_delayed_fin() {
     send.write_u8(1).await.unwrap();
     let mut recv = conn_b.accept_uni().await.unwrap();
     let progress = StdMutex::new((0, 8));
-    let receiver = read_receipt_progress(&mut recv, &progress, 8);
+    let receiver = read_receipt_progress(&mut recv, &progress, 8, None);
     let sender = async {
         tokio::time::sleep(std::time::Duration::from_millis(2300)).await;
         let _ = send.finish();
@@ -1560,6 +1564,7 @@ async fn receipt_progress_expires_without_advancing_or_after_partial_frame() {
             &progress,
             8,
             std::time::Duration::from_millis(200),
+            None,
         )
         .await
         .unwrap_err();

@@ -8,7 +8,7 @@ pub(crate) mod alpn {
 pub(crate) const MAX_HEADER: usize = 16 * 1024;
 pub(crate) const PAIRING_COMPLETE: u32 = 86;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct RequestHeader {
     pub(crate) name: String,
     pub(crate) size: u64,
@@ -21,6 +21,36 @@ pub(crate) struct RequestHeader {
 pub(crate) struct TransferFileHeader {
     pub(crate) name: String,
     pub(crate) size: u64,
+}
+
+// A v3 reader that does not understand delivery will still see an ordinary
+// RequestHeader. The response, not the peer's advertised version, selects the
+// protocol before a single byte of the payload is released.
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct DeliveryHeader {
+    #[serde(flatten)]
+    pub(crate) header: RequestHeader,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) delivery: Option<DeliveryTag>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct DeliveryTag {
+    pub(crate) id: String,
+    pub(crate) digest: String,
+    #[serde(default)]
+    pub(crate) known: bool,
+}
+
+pub(crate) mod delivery {
+    pub(crate) const DECLINED: u8 = 0;
+    pub(crate) const LEGACY: u8 = 1;
+    pub(crate) const SAVED: u8 = 3;
+    pub(crate) const ACCEPT: u8 = 4;
+    pub(crate) const BUSY: u8 = 5;
+    pub(crate) const CONFLICT: u8 = 6;
+    pub(crate) const UNKNOWN: u8 = 7;
+    pub(crate) const FAILED: u8 = 8;
 }
 
 pub(crate) mod presence {

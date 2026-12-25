@@ -1058,6 +1058,138 @@ abstract class AppLocalizations {
   /// **'Relay'**
   String get relayConnection;
 
+  /// No description provided for @outbox.
+  ///
+  /// In en, this message translates to:
+  /// **'Outbox'**
+  String get outbox;
+
+  /// No description provided for @queuedFor.
+  ///
+  /// In en, this message translates to:
+  /// **'Queued for {name}'**
+  String queuedFor(String name);
+
+  /// No description provided for @queuedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{1 pending transfer} other{{count} pending transfers}}'**
+  String queuedCount(int count);
+
+  /// No description provided for @outboxEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Your outbox is empty'**
+  String get outboxEmpty;
+
+  /// No description provided for @outboxHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Pending transfers survive restarts. Vela keeps a private copy on this device, including text and clipboard items, for up to 7 days or until you cancel. Both devices must be running Vela and able to reach each other.'**
+  String get outboxHint;
+
+  /// No description provided for @outboxRecipient.
+  ///
+  /// In en, this message translates to:
+  /// **'To {name}'**
+  String outboxRecipient(String name);
+
+  /// No description provided for @outboxClipboardFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Clipboard file'**
+  String get outboxClipboardFile;
+
+  /// No description provided for @outboxWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting to send'**
+  String get outboxWaiting;
+
+  /// No description provided for @outboxSending.
+  ///
+  /// In en, this message translates to:
+  /// **'Sending'**
+  String get outboxSending;
+
+  /// No description provided for @outboxConfirming.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for receipt'**
+  String get outboxConfirming;
+
+  /// No description provided for @outboxDelivered.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivered · Receipt confirmed'**
+  String get outboxDelivered;
+
+  /// No description provided for @outboxDeclined.
+  ///
+  /// In en, this message translates to:
+  /// **'Declined'**
+  String get outboxDeclined;
+
+  /// No description provided for @outboxExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Expired'**
+  String get outboxExpired;
+
+  /// No description provided for @outboxUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery unconfirmed'**
+  String get outboxUnknown;
+
+  /// No description provided for @outboxReselect.
+  ///
+  /// In en, this message translates to:
+  /// **'Select the content again to send it.'**
+  String get outboxReselect;
+
+  /// No description provided for @outboxAdded.
+  ///
+  /// In en, this message translates to:
+  /// **'Added {time}'**
+  String outboxAdded(String time);
+
+  /// No description provided for @outboxNextAttempt.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry scheduled for {time}'**
+  String outboxNextAttempt(String time);
+
+  /// No description provided for @outboxRetryNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry now'**
+  String get outboxRetryNow;
+
+  /// No description provided for @outboxRefreshFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t refresh the outbox. Transfer status may be out of date.'**
+  String get outboxRefreshFailed;
+
+  /// No description provided for @outboxCancelFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t cancel. Check the transfer status and try again.'**
+  String get outboxCancelFailed;
+
+  /// No description provided for @outboxRetryFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t start a retry. Try again later.'**
+  String get outboxRetryFailed;
+
+  /// No description provided for @outboxDismissFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn’t remove the record. Try again.'**
+  String get outboxDismissFailed;
+
   /// No description provided for @transferHistory.
   ///
   /// In en, this message translates to:

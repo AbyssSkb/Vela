@@ -683,9 +683,17 @@ void main() {
         await resize(const Size(500, 844));
         final received = find.byKey(const ValueKey('transfer-history'));
         final graphToggle = find.byKey(const ValueKey('toggle-device-view'));
-        expect(find.byKey(const ValueKey('home-settings')), findsOneWidget);
         expect(received.hitTestable(), findsOneWidget);
         expect(graphToggle.hitTestable(), findsOneWidget);
+        await resize(const Size(560, 844));
+        expect(
+          find.byKey(const ValueKey('home-settings')).hitTestable(),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('outbox')).hitTestable(),
+          findsOneWidget,
+        );
         expect(tester.getCenter(graphToggle).dy, tester.getCenter(received).dy);
         expect(
           tester.getTopLeft(received).dy,

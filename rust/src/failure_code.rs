@@ -30,7 +30,7 @@ impl Display for CodedFailure {
 impl std::error::Error for CodedFailure {}
 
 impl FailureCode {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Cancelled => "cancelled",
             Self::Declined => "declined",

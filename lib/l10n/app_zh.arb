@@ -289,6 +289,53 @@
   "cancelling": "正在取消",
   "directConnection": "直连",
   "relayConnection": "中继",
+  "outbox": "发件箱",
+  "queuedFor": "已加入发往 {name} 的待发送队列",
+  "@queuedFor": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "queuedCount": "{count} 项待发送",
+  "@queuedCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "outboxEmpty": "发件箱为空",
+  "outboxHint": "重启后会继续发送。Vela 会在本机的应用私有空间保留待发送内容的副本（包括文字和剪贴板内容），最长 7 天，取消发送即删除。两台设备需同时运行 Vela 且能相互连接。",
+  "outboxRecipient": "发给 {name}",
+  "@outboxRecipient": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "outboxClipboardFile": "剪贴板文件",
+  "outboxWaiting": "等待发送",
+  "outboxSending": "正在发送",
+  "outboxConfirming": "等待接收回执",
+  "outboxDelivered": "已送达 · 已收到回执",
+  "outboxDeclined": "对方已拒绝",
+  "outboxExpired": "已过期",
+  "outboxUnknown": "未确认是否送达",
+  "outboxReselect": "如需发送，请重新选择内容。",
+  "outboxAdded": "加入时间：{time}",
+  "@outboxAdded": {
+    "placeholders": {
+      "time": { "type": "String" }
+    }
+  },
+  "outboxNextAttempt": "计划重试时间：{time}",
+  "@outboxNextAttempt": {
+    "placeholders": {
+      "time": { "type": "String" }
+    }
+  },
+  "outboxRetryNow": "立即重试",
+  "outboxRefreshFailed": "无法刷新发件箱，传输状态可能已过时。",
+  "outboxCancelFailed": "未能取消发送，请检查传输状态后重试。",
+  "outboxRetryFailed": "未能开始重试，请稍后再试。",
+  "outboxDismissFailed": "无法删除记录，请重试。",
   "transferHistory": "接收记录",
   "viewReceivedBatch": "查看本次接收",
   "receivedBatch": "本次接收",

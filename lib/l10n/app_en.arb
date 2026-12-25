@@ -299,6 +299,53 @@
   "cancelling": "Cancelling",
   "directConnection": "Direct",
   "relayConnection": "Relay",
+  "outbox": "Outbox",
+  "queuedFor": "Queued for {name}",
+  "@queuedFor": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "queuedCount": "{count, plural, one{1 pending transfer} other{{count} pending transfers}}",
+  "@queuedCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
+  "outboxEmpty": "Your outbox is empty",
+  "outboxHint": "Pending transfers survive restarts. Vela keeps a private copy on this device, including text and clipboard items, for up to 7 days or until you cancel. Both devices must be running Vela and able to reach each other.",
+  "outboxRecipient": "To {name}",
+  "@outboxRecipient": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "outboxClipboardFile": "Clipboard file",
+  "outboxWaiting": "Waiting to send",
+  "outboxSending": "Sending",
+  "outboxConfirming": "Waiting for receipt",
+  "outboxDelivered": "Delivered · Receipt confirmed",
+  "outboxDeclined": "Declined",
+  "outboxExpired": "Expired",
+  "outboxUnknown": "Delivery unconfirmed",
+  "outboxReselect": "Select the content again to send it.",
+  "outboxAdded": "Added {time}",
+  "@outboxAdded": {
+    "placeholders": {
+      "time": { "type": "String" }
+    }
+  },
+  "outboxNextAttempt": "Retry scheduled for {time}",
+  "@outboxNextAttempt": {
+    "placeholders": {
+      "time": { "type": "String" }
+    }
+  },
+  "outboxRetryNow": "Retry now",
+  "outboxRefreshFailed": "Couldn’t refresh the outbox. Transfer status may be out of date.",
+  "outboxCancelFailed": "Couldn’t cancel. Check the transfer status and try again.",
+  "outboxRetryFailed": "Couldn’t start a retry. Try again later.",
+  "outboxDismissFailed": "Couldn’t remove the record. Try again.",
   "transferHistory": "Received",
   "viewReceivedBatch": "View this batch",
   "receivedBatch": "Received batch",

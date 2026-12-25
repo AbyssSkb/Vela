@@ -14,6 +14,7 @@ pub(super) async fn send_file_contents_and_checksum(
     buf: &mut [u8],
     receipt_possible: Option<&AtomicBool>,
     sent_bytes: &std::sync::atomic::AtomicU64,
+    expected: Option<&[u8; 32]>,
 ) -> Result<()> {
     let mut remaining = size;
     let mut hash = Sha256::new();
@@ -43,12 +44,16 @@ pub(super) async fn send_file_contents_and_checksum(
     {
         return Err(FailureCode::SourceChanged.error("file changed while sending"));
     }
+    let digest: [u8; 32] = hash.finalize().into();
+    if expected.is_some_and(|value| *value != digest) {
+        return Err(FailureCode::SourceChanged.error("local snapshot changed"));
+    }
     // The receiver may commit as soon as it obtains the last checksum, even
     // if the write or connection closes before the sender learns the result.
     if let Some(receipt_possible) = receipt_possible {
         receipt_possible.store(true, Ordering::Release);
     }
-    tokio::time::timeout(TRANSFER_STALL_TIMEOUT, send.write_all(&hash.finalize()))
+    tokio::time::timeout(TRANSFER_STALL_TIMEOUT, send.write_all(&digest))
         .await
         .map_err(|_| FailureCode::Timeout.error("checksum send stalled"))?
         .map_err(|error| FailureCode::Network.error(error))?;

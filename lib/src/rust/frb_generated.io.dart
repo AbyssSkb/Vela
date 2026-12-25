@@ -166,6 +166,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<DiagnosticEvent> dco_decode_list_diagnostic_event(dynamic raw);
 
   @protected
+  List<OutboxItem> dco_decode_list_outbox_item(dynamic raw);
+
+  @protected
   List<PeerPresenceSnapshot> dco_decode_list_peer_presence_snapshot(
     dynamic raw,
   );
@@ -187,6 +190,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw);
+
+  @protected
+  OutboxItem dco_decode_outbox_item(dynamic raw);
+
+  @protected
+  OutboxSnapshot dco_decode_outbox_snapshot(dynamic raw);
 
   @protected
   PeerPresenceSnapshot dco_decode_peer_presence_snapshot(dynamic raw);
@@ -345,6 +354,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<OutboxItem> sse_decode_list_outbox_item(SseDeserializer deserializer);
+
+  @protected
   List<PeerPresenceSnapshot> sse_decode_list_peer_presence_snapshot(
     SseDeserializer deserializer,
   );
@@ -370,6 +382,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer);
+
+  @protected
+  OutboxItem sse_decode_outbox_item(SseDeserializer deserializer);
+
+  @protected
+  OutboxSnapshot sse_decode_outbox_snapshot(SseDeserializer deserializer);
 
   @protected
   PeerPresenceSnapshot sse_decode_peer_presence_snapshot(
@@ -560,6 +578,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_outbox_item(
+    List<OutboxItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_peer_presence_snapshot(
     List<PeerPresenceSnapshot> self,
     SseSerializer serializer,
@@ -591,6 +615,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_outbox_item(OutboxItem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_outbox_snapshot(
+    OutboxSnapshot self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_peer_presence_snapshot(

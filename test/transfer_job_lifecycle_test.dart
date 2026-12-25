@@ -75,6 +75,9 @@ class TextOffer implements IncomingRequest {
   final connectionClosed = Completer<void>();
 
   @override
+  bool previouslyAccepted() => false;
+
+  @override
   Future<void> waitForConnectionClose() => connectionClosed.future;
 
   @override

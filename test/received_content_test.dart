@@ -30,6 +30,9 @@ class ContentOffer implements IncomingRequest {
   final bool failReceive;
 
   @override
+  bool previouslyAccepted() => false;
+
+  @override
   Future<void> waitForConnectionClose() => Completer<void>().future;
 
   @override

@@ -89,8 +89,10 @@ pub(super) async fn read_receipt_progress(
     recv: &mut iroh::endpoint::RecvStream,
     progress: &StdMutex<(u64, u64)>,
     total: u64,
+    revision: Option<&watch::Sender<u64>>,
 ) -> Result<()> {
-    read_receipt_progress_with_timeout(recv, progress, total, TRANSFER_STALL_TIMEOUT).await
+    read_receipt_progress_with_timeout(recv, progress, total, TRANSFER_STALL_TIMEOUT, revision)
+        .await
 }
 
 pub(super) async fn read_receipt_progress_with_timeout(
@@ -98,7 +100,9 @@ pub(super) async fn read_receipt_progress_with_timeout(
     progress: &StdMutex<(u64, u64)>,
     total: u64,
     timeout: Duration,
+    revision: Option<&watch::Sender<u64>>,
 ) -> Result<()> {
+    let mut published = tokio::time::Instant::now();
     let mut previous = 0;
     let mut deadline = tokio::time::Instant::now() + timeout;
     loop {
@@ -121,6 +125,12 @@ pub(super) async fn read_receipt_progress_with_timeout(
                 }
                 previous = done;
                 *progress.lock().unwrap() = (done.min(total.saturating_sub(1)), total);
+                if let Some(revision) = revision {
+                    if published.elapsed() >= Duration::from_millis(250) {
+                        revision.send_modify(|n| *n = n.wrapping_add(1));
+                        published = tokio::time::Instant::now();
+                    }
+                }
             }
             0 => {
                 check_response_end(recv).await?;
@@ -182,11 +192,30 @@ impl VelaNode {
                         anyhow::anyhow!("transfer already active")
                     }
                 })?;
-        Ok(TransferJob {
-            activity: self.presence.activity.clone(),
-            endpoint: self.endpoint.clone(),
-            trust: self.trust.clone(),
-            progress: StdMutex::new((0, 0)),
+        Ok(TransferJob::new(
+            self.presence.activity.clone(),
+            self.endpoint.clone(),
+            self.trust.clone(),
+            self.delivery.get().cloned(),
+            permit,
+        ))
+    }
+}
+
+impl TransferJob {
+    pub(super) fn new(
+        activity: std::sync::Arc<crate::activity::Activity>,
+        endpoint: iroh::Endpoint,
+        trust: crate::trust::SharedTrust,
+        delivery: Option<std::sync::Arc<super::delivery::Queue>>,
+        permit: tokio::sync::OwnedSemaphorePermit,
+    ) -> Self {
+        Self {
+            delivery,
+            activity,
+            endpoint,
+            trust,
+            progress: std::sync::Arc::new(StdMutex::new((0, 0))),
             transfer: StdMutex::new(TransferState {
                 cancel: watch::channel(false).0,
                 connection: None,
@@ -197,7 +226,7 @@ impl VelaNode {
             started: AtomicBool::new(false),
             receipt_possible: AtomicBool::new(false),
             permit: StdMutex::new(Some(permit)),
-        })
+        }
     }
 }
 
