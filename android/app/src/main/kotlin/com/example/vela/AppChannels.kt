@@ -55,6 +55,14 @@ class AppChannels(private val context: VelaApplication) {
     private var folderBusy = false
     private val updates = UpdateBridge(context)
 
+    internal val busy: Boolean get() = saving || folderBusy || confirmedShares.isNotEmpty() || updates.inProgress
+
+    internal fun releaseEngine() {
+        shareChannel?.setMethodCallHandler(null)
+        shareChannel = null
+        updates.releaseEngine()
+    }
+
     fun onUpdateActivityResult(requestCode: Int, resultCode: Int): Boolean =
         updates.onActivityResult(requestCode, resultCode)
 
@@ -160,6 +168,10 @@ class AppChannels(private val context: VelaApplication) {
     private fun handleBackground(call: MethodCall, result: MethodChannel.Result) {
         if (background.handle(call, result)) return
         when (call.method) {
+            "receiverIdle" -> {
+                context.receiver.idleChanged(call.arguments == true)
+                result.success(null)
+            }
             "setReceivingEnabled" -> {
                 try {
                     val enabled = call.argument<Boolean>("enabled")

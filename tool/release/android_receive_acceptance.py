@@ -285,6 +285,20 @@ def reboot_to_home():
              f'{PACKAGE}/.ReceivingService'), 'boot receiver starting foreground service')
 
 
+def native_standby(evidence, label, minimum_wakes):
+    def sample():
+        state = adb('shell', 'dumpsys', 'activity', 'service', f'{PACKAGE}/.ReceivingService', check=False)
+        match = re.search(r'engineReleases=(\d+) offerWakes=(\d+)', state)
+        if 'nativeOnly=true engine=false ready=true' not in state or not match:
+            return None
+        releases, wakes = map(int, match.groups())
+        return (releases, wakes) if wakes >= minimum_wakes and releases > wakes else None
+
+    releases, wakes = wait_for(sample, 'native listener without Flutter after ' + label)
+    evidence.fact('native_standby_' + label, {'releases': releases, 'offer_wakes': wakes})
+    observe_lock(evidence, 'wake_lock_native_only_' + label, False)
+
+
 def denied_case(peer, work, evidence):
     evidence.png('paired-allow-alerts')
     home()
@@ -322,6 +336,7 @@ def denied_case(peer, work, evidence):
     require(is_foreground() is False and not permission() and not notification(), 'Automatic receipt prompted')
     evidence.fact('auto_saved_in_background_without_user_input', True)
     reboot_to_home()
+    native_standby(evidence, 'boot', 0)
     # Like waiting for the phone to show as online on the desktop. The file
     # itself is sent only once, with no input or Activity launch on Android.
     peer.command('wait-until-reachable')
@@ -330,6 +345,12 @@ def denied_case(peer, work, evidence):
     verify_file(peer, fixture, evidence)
     require(is_foreground() is False, 'Vela opened its activity after reboot')
     evidence.fact('saved_after_first_unlock_without_opening_app', True)
+    native_standby(evidence, 'delivery', 1)
+    resume()
+    label('Devices')
+    peer.command('wait-until-reachable')
+    peer.event('reachable')
+    verify_file(peer, begin_file(peer, work, 'automatic-after-reattach', 64 * 1024), evidence)
 
 
 def channel_settings():

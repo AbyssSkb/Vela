@@ -34,6 +34,7 @@ import 'content_kind.dart';
 import 'transfer_failure.dart';
 import 'received_storage.dart';
 import 'incoming_offer_prompt.dart';
+import 'incoming_requests.dart';
 import 'received_content.dart';
 import 'receive_journal.dart';
 import 'send_session.dart';
@@ -378,9 +379,76 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _workChanged();
   }
 
+  IncomingRequests? _requests;
+  bool _parking = false;
+  bool? _reportedIdle;
+
   void _detachNode() {
+    _requests = null;
+    _nodeActivity.detach();
     _outbox.detach();
     presenceController.reset();
+  }
+
+  bool get _canPark =>
+      node != null &&
+      !_updateBusy &&
+      !_confirmedShareActive &&
+      pendingShare == null &&
+      !updates.installing &&
+      updates.state != AppUpdateState.downloading &&
+      updates.state != AppUpdateState.checking;
+
+  void _reportIdle() {
+    if (!Platform.isAndroid || _parking) return;
+    final idle = _canPark;
+    if (idle == _reportedIdle) return;
+    _reportedIdle = idle;
+    unawaited(
+      backgroundChannel.invokeMethod<void>('receiverIdle', idle).catchError((
+        Object error,
+      ) {
+        _reportedIdle = null;
+        debugPrint('Could not update receiver state: ${error.runtimeType}');
+      }),
+    );
+  }
+
+  Future<bool> _parkReceiver(bool keepReceiving) async {
+    final requests = _requests;
+    if (_parking || !_canPark || requests == null) return false;
+    _parking = true;
+    _reportedIdle = null;
+    try {
+      _detachNode();
+      final drained = await requests.pause();
+      await _outbox.drained;
+      await _nodeActivity.drained;
+      if (disposed || !identical(node, requests.source)) return false;
+      if (!drained || !_canPark) {
+        _requests = requests;
+        requests.start();
+        presenceController.attach(pairedDevices!);
+        _outbox.attach(requests.source);
+        presenceController.requestMonitoring(enabled: presenceVisible);
+        return false;
+      }
+      await runtime.close(keepReceiving: keepReceiving);
+      await diagnosticJournal.flush().catchError((Object e) {
+        debugPrint('Could not flush the receiver log: ${e.runtimeType}');
+      });
+      return true;
+    } catch (error) {
+      debugPrint('Could not release receiver UI: ${error.runtimeType}');
+      if (!disposed && mounted) {
+        await runtime.close();
+        unawaited(_startNode());
+      }
+      return false;
+    } finally {
+      _parking = false;
+      _workChanged();
+    }
   }
 
   bool _receiveSleeping = false;
@@ -524,6 +592,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _receiveCanStart?.complete();
         _receiveCanStart = null;
       }
+      _reportIdle();
+      if (_parking) return;
       if (!updates.installing) unawaited(updates.setBusy(_updateBusy));
       _maybePromptForUpdate();
       if (_confirmedShareAvailable && startup == null) {
@@ -581,6 +651,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _workChanged();
     }
     lastUpdateState = updates.state;
+    _reportIdle();
     setState(() {});
     _maybePromptForUpdate();
   }
@@ -624,7 +695,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     updates.addListener(_updatesChanged);
-    unawaited(updates.start());
+    if (Platform.isAndroid && presenceLifecycle != AppLifecycleState.resumed) {
+      foreground = false;
+      presenceLifecycle ??= AppLifecycleState.detached;
+    } else {
+      unawaited(updates.start());
+    }
     presenceController.addListener(_presenceChanged);
     _outbox.addListener(_outboxChanged);
     WidgetsBinding.instance.addObserver(this);
@@ -632,6 +708,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         Platform.isMacOS ||
         DesktopPlatform.isWindowsOrLinux) {
       backgroundChannel.setMethodCallHandler((call) async {
+        if (Platform.isAndroid && call.method == 'parkReceiver') {
+          return _parkReceiver(call.arguments == true);
+        }
+        if (Platform.isAndroid && call.method == 'resumeReceiver') {
+          if (node == null) await _startNode();
+          return null;
+        }
         if (call.method == 'openSettings') {
           unawaited(_showSettings());
           return null;
@@ -915,6 +998,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     foreground = state == AppLifecycleState.resumed;
     _visibilityChanged(wasVisible);
     if (foreground) {
+      if (Platform.isAndroid) unawaited(updates.start());
       if (pairedDevices != null) unawaited(_publishShareTargets());
       unawaited(_refreshBackgroundAvailability());
       unawaited(_showLegacyPairingNotice());
@@ -1664,8 +1748,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           );
         }
       }
-      unawaited(n.waitUntilOnline());
-      unawaited(_listenForIncomingRequests(n));
+      _requests = IncomingRequests(
+        source: n,
+        current: () => !disposed && identical(node, n),
+        canReceive: _canReceiveRequest,
+        onPair: _handlePair,
+        onTransfer: _receiveOffer,
+        onPending: (delta) {
+          incomingOffersPending += delta;
+          _workChanged();
+        },
+        onFailure: _listenerFailed,
+      )..start();
       presenceController.requestMonitoring(enabled: presenceVisible);
       unawaited(presenceController.requestPeerProbes());
     } catch (e) {
@@ -1841,77 +1935,33 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _listenForIncomingRequests(VelaNode source) async {
-    final offers =
-        StreamController<({IncomingRequest offer, IncomingRequestInfo info})>();
-    var queued = 0;
-    unawaited(() async {
-      try {
-        while (!disposed && identical(node, source)) {
-          final offer = await source.nextRequest();
-          if (!identical(node, source) ||
-              changingRelay ||
-              shuttingDown ||
-              updates.installing) {
-            unawaited(offer.defer());
-            continue;
-          }
-          if (Platform.isAndroid &&
-              !BackgroundReceiving.androidService.enabled(
-                prefs,
-                widget.profile,
-              ) &&
-              await backgroundChannel.invokeMethod<bool>('isVisible') != true) {
-            unawaited(offer.defer());
-            continue;
-          }
-          final info = offer.info();
-          if (info.pairing != null) {
-            unawaited(_handlePair(source, offer, info));
-          } else if (queued < 16) {
-            queued++;
-            incomingOffersPending++;
-            _workChanged();
-            offers.add((offer: offer, info: info));
-          } else {
-            unawaited(offer.defer());
-          }
-        }
-      } catch (e) {
-        debugPrint('Offer listener stopped: ${e.runtimeType}');
-        if (Platform.isAndroid &&
-            mounted &&
-            !disposed &&
-            identical(node, source) &&
-            !changingRelay &&
-            !shuttingDown &&
-            !updates.installing) {
-          _showStartupFailure(e);
-          _detachNode();
-          try {
-            await runtime.close();
-            if (await _backgroundReceivingEnabled()) _scheduleStartupRetry();
-          } catch (error) {
-            debugPrint(
-              'Could not restart the receiving listener: ${error.runtimeType}',
-            );
-          }
-        }
-      } finally {
-        await offers.close();
-      }
-    }());
+  Future<bool> _canReceiveRequest() async {
+    if (changingRelay || shuttingDown || updates.installing) return false;
+    if (!Platform.isAndroid ||
+        BackgroundReceiving.androidService.enabled(prefs, widget.profile)) {
+      return true;
+    }
+    return await backgroundChannel.invokeMethod<bool>('isVisible') == true;
+  }
 
-    await for (final request in offers.stream) {
-      queued--;
-      try {
-        if (mounted && !disposed && identical(node, source)) {
-          await _receiveOffer(source, request.offer, request.info);
-        }
-      } finally {
-        incomingOffersPending--;
-        _workChanged();
-      }
+  Future<void> _listenerFailed(Object error) async {
+    debugPrint('Offer listener stopped: ${error.runtimeType}');
+    if (!Platform.isAndroid ||
+        !mounted ||
+        changingRelay ||
+        shuttingDown ||
+        updates.installing) {
+      return;
+    }
+    _showStartupFailure(error);
+    _detachNode();
+    try {
+      await runtime.close();
+      if (await _backgroundReceivingEnabled()) _scheduleStartupRetry();
+    } catch (error) {
+      debugPrint(
+        'Could not restart the receiving listener: ${error.runtimeType}',
+      );
     }
   }
 

@@ -1,10 +1,38 @@
+use crate::api::node::host::service::Receiver;
 use jni::{
     objects::{GlobalRef, JObject, JValue},
     JNIEnv, JavaVM,
 };
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 
 static CONTEXT: OnceLock<(JavaVM, GlobalRef)> = OnceLock::new();
+
+pub(crate) static RECEIVER: LazyLock<Receiver> = LazyLock::new(|| {
+    Receiver::new(|| {
+        with_application(|env, app| {
+            env.call_method(app, "onIncomingRequest", "()V", &[])?;
+            Ok(())
+        });
+    })
+});
+
+#[no_mangle]
+pub extern "system" fn Java_com_example_vela_VelaApplication_updateReceiver(
+    _env: JNIEnv,
+    _app: JObject,
+    sleeping: jni::sys::jboolean,
+    network_changed: jni::sys::jboolean,
+) {
+    RECEIVER.update(sleeping != 0, network_changed != 0);
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_example_vela_VelaApplication_stopReceiver(
+    _env: JNIEnv,
+    _app: JObject,
+) {
+    RECEIVER.stop();
+}
 
 #[no_mangle]
 pub extern "system" fn Java_com_example_vela_VelaApplication_initializeIroh(

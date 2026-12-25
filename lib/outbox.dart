@@ -22,6 +22,8 @@ class OutboxController extends ChangeNotifier {
   int _generation = 0;
   bool _disposed = false;
   Timer? _retryTimer;
+  Future<void>? _watching;
+  Future<void> get drained async => await _watching;
   int _retries = 0;
   BigInt _revision = BigInt.zero;
   bool _refreshFailed = false;
@@ -88,7 +90,7 @@ class OutboxController extends ChangeNotifier {
     final generation = _generation;
     final node = _node!;
     notifyListeners();
-    unawaited(_watch(node, generation));
+    _watching = _watch(node, generation);
   }
 
   Future<void> _watch(VelaNode node, int generation) async {

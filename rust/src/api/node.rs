@@ -1,4 +1,5 @@
 mod delivery;
+pub(crate) mod host;
 mod incoming_request;
 mod lan;
 mod network;
@@ -33,7 +34,10 @@ pub fn init_app() {
 }
 
 #[frb(opaque)]
+#[derive(Clone)]
 pub struct VelaNode {
+    client: host::Client,
+    offer_arrived: Arc<tokio::sync::Notify>,
     lan: Arc<lan::Discovery>,
     delivery: delivery::Slot,
     presence: Arc<crate::presence::PresenceManager>,
@@ -43,7 +47,7 @@ pub struct VelaNode {
     network_changes: watch::Sender<u64>,
     device_info: Arc<RwLock<Option<DeviceInfo>>>,
     transfer_slots: Arc<Semaphore>,
-    incoming_requests: Mutex<mpsc::Receiver<IncomingRequest>>,
+    incoming_requests: Arc<Mutex<mpsc::Receiver<IncomingRequest>>>,
 }
 
 #[frb(opaque)]
@@ -252,7 +256,13 @@ impl VelaNode {
     }
 
     pub async fn wait_until_online(&self) {
-        self.endpoint.online().await;
+        let _ = self
+            .client
+            .observe(async {
+                self.endpoint.online().await;
+                Ok(())
+            })
+            .await;
     }
 
     #[frb(sync)]
@@ -317,15 +327,25 @@ impl VelaNode {
     }
 
     pub async fn next_request(&self) -> Result<IncomingRequest> {
-        self.incoming_requests
-            .lock()
+        self.client
+            .observe(async {
+                self.incoming_requests
+                    .lock()
+                    .await
+                    .recv()
+                    .await
+                    .ok_or_else(|| {
+                        crate::failure_code::FailureCode::NodeClosed.error("endpoint closed")
+                    })
+            })
             .await
-            .recv()
-            .await
-            .ok_or_else(|| crate::failure_code::FailureCode::NodeClosed.error("endpoint closed"))
     }
 
     pub async fn close(&self) {
+        // A retired Flutter handle must never shut down its successor.
+        if self.client.retired() {
+            return;
+        }
         self.transfer_slots.close();
         self.lan.enable(false);
         if let Some(queue) = self.delivery.get() {

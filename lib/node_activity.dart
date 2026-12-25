@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 
 import 'background_settings.dart';
@@ -9,7 +7,8 @@ import 'src/rust/api/node.dart';
 /// change is in flight. Apply the newest state last, without an idle timer.
 class NodeActivity {
   ({VelaNode node, bool background, bool sleeping})? _requested;
-  bool _applying = false;
+  Future<void>? _applying;
+  Future<void> get drained async => await _applying;
 
   void update(
     VelaNode node, {
@@ -23,11 +22,10 @@ class NodeActivity {
     );
     if (_requested == next) return;
     _requested = next;
-    if (!_applying) unawaited(_apply());
+    _applying ??= _apply();
   }
 
   Future<void> _apply() async {
-    _applying = true;
     try {
       while (true) {
         final next = _requested;
@@ -44,7 +42,7 @@ class NodeActivity {
         if (_requested == next) break;
       }
     } finally {
-      _applying = false;
+      _applying = null;
     }
   }
 

@@ -203,6 +203,14 @@ class UpdateBridge(private val context: VelaApplication) {
         return true
     }
 
+    internal val inProgress: Boolean get() = preparing || pendingInstall != null
+
+    internal fun releaseEngine() {
+        channel?.setMethodCallHandler(null)
+        channel = null
+        busy = true
+    }
+
     fun install(messenger: BinaryMessenger) {
         channel = MethodChannel(messenger, "vela/update").also {
             it.setMethodCallHandler(::handle)
