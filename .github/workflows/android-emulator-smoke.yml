@@ -12,6 +12,10 @@ on:
         description: Real-peer receive acceptance against this full APK build SHA (harness-only revisions may reuse it)
         type: string
         required: false
+      transport_probe:
+        description: Also verify the optional iroh-blobs disk/resume probe on the emulator
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -20,7 +24,7 @@ permissions:
 jobs:
   smoke:
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.acceptance_sha && 45 || 20 }}
+    timeout-minutes: ${{ (inputs.acceptance_sha || inputs.transport_probe) && 45 || 20 }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -67,6 +71,23 @@ jobs:
           mkdir -p rust/examples
           cp tool/release/android_receive_peer.rs rust/examples/
           cargo +1.98.1 build --manifest-path rust/Cargo.toml --locked --example android_receive_peer
+      - name: Build isolated x86_64 transport probe
+        if: inputs.transport_probe
+        env:
+          CARGO_INCREMENTAL: '0'
+          CARGO_PROFILE_DEV_DEBUG: '0'
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.98.1 --profile minimal --target x86_64-linux-android
+          ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+          test -d "$ndk"
+          tools="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_x86_64_linux_android="$tools/x86_64-linux-android24-clang"
+          export CXX_x86_64_linux_android="$tools/x86_64-linux-android24-clang++"
+          export AR_x86_64_linux_android="$tools/llvm-ar"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$CC_x86_64_linux_android"
+          cargo +1.98.1 build --manifest-path rust/Cargo.toml --locked --target x86_64-linux-android \
+            --example transport_probe --features transport-probe
       - name: Install x86_64 emulator image
         run: |
           set -euo pipefail
@@ -99,6 +120,7 @@ jobs:
         timeout-minutes: 17
         env:
           ACCEPTANCE_SHA: ${{ inputs.acceptance_sha }}
+          TRANSPORT_PROBE: ${{ inputs.transport_probe }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -138,6 +160,11 @@ jobs:
           for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
             adb shell settings put global "$setting" 0
           done
+          if [[ "$TRANSPORT_PROBE" == true ]]; then
+            adb push rust/target/x86_64-linux-android/debug/examples/transport_probe /data/local/tmp/
+            timeout 60s adb shell 'cd /data/local/tmp && chmod +x transport_probe && TMPDIR=$PWD ./transport_probe' \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
           if [[ -n "$ACCEPTANCE_SHA" ]]; then
             timeout --kill-after=5s 12m python3 -u tool/release/android_receive_acceptance.py "${packages[0]}" \
               rust/target/debug/examples/android_receive_peer "$RUNNER_TEMP/receive-evidence"
