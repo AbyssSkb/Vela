@@ -9,9 +9,10 @@
 2. **Run lightweight checks locally.** Reproduce bugs when feasible. Run
    `git diff --check` and use the lightweight checks in [CONTRIBUTING.md](CONTRIBUTING.md).
    Run focused tests locally when they can use installed tools and dependencies
-   without compiling native code or creating large caches. Use GitHub Actions
-   for full test suites, native compilation, and packaging. Ask before running
-   a local platform build or downloading a large toolchain.
+   without compiling native code or creating large caches. Prefer a local
+   Android emulator for integration checks. Ask before running a local
+   platform build or downloading a large toolchain. Reserve the full CI
+   matrix and package builds for release preparation unless requested.
 
 3. **Commit each logical change promptly.** Once the applicable local checks
    pass, commit before starting the next change or reporting completion.
@@ -29,9 +30,8 @@
    required generated files or lockfile updates in the same PR. Target `main`
    for independent PRs and stack dependent PRs. Verify the outgoing commit
    range and push only authorized commits.
-   Follow [CI](.github/workflows/ci.yml) and use
-   [Installation packages](.github/workflows/build.yml) when native compilation
-   or an installer is needed. Verify the checks cover the exact PR head, fix
+   Follow the [lightweight PR checks](.github/workflows/pr.yml).
+   Verify the checks cover the exact PR head, fix
    regressions within scope, and follow the checks to completion. Squash each PR
    into one commit on `main` once required checks and verification pass and the
    PR remains in scope. Merge stacked PRs from the bottom up. Use

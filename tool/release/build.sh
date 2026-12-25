@@ -2,7 +2,6 @@
 set -euo pipefail
 
 : "${VERSION:?}" "${BUILD_NUMBER:?}" "${PLATFORM:?}" "${ARCH:?}" "${VELA_UPDATE_REPOSITORY:?}"
-package="${VELA_PACKAGE:-true}"
 case "$PLATFORM/$ARCH" in
   macos/arm64) rust_target=aarch64-apple-darwin ;;
   macos/x64) rust_target=x86_64-apple-darwin ;;
@@ -12,14 +11,12 @@ case "$PLATFORM/$ARCH" in
   android/x64) rust_target=x86_64-linux-android ;;
   *) printf 'Unsupported package target: %s/%s\n' "$PLATFORM" "$ARCH" >&2; exit 2 ;;
 esac
-if [[ "$package" == true ]]; then
-  mkdir -p dist build/release-notices
-  cargo metadata --locked --format-version 1 --manifest-path rust/Cargo.toml \
-    --filter-platform "$rust_target" > build/release-notices-metadata.json
-  python tool/release/notices.py --metadata build/release-notices-metadata.json --output build/release-notices
-  cp LICENSE build/release-notices/VELA-LICENSE.txt
-  cp rust_builder/cargokit/LICENSE build/release-notices/CARGOKIT-LICENSE.txt
-fi
+mkdir -p dist build/release-notices
+cargo metadata --locked --format-version 1 --manifest-path rust/Cargo.toml \
+  --filter-platform "$rust_target" > build/release-notices-metadata.json
+python tool/release/notices.py --metadata build/release-notices-metadata.json --output build/release-notices
+cp LICENSE build/release-notices/VELA-LICENSE.txt
+cp rust_builder/cargokit/LICENSE build/release-notices/CARGOKIT-LICENSE.txt
 update_key="${VELA_UPDATE_PUBLIC_KEY:-}"
 if [[ "$PLATFORM/$ARCH" == android/x64 ]]; then update_key=''; fi
 defines=(
@@ -49,9 +46,7 @@ case "$PLATFORM" in
     "${xcode[@]}" build
     info=build/macos/Build/Products/Release/Vela.app/Contents/Info.plist
     [[ "$(plutil -extract VelaReleaseVersion raw -o - "$info")" == "$VERSION" ]]
-    if [[ "$package" == true ]]; then
-      bash packaging/macos/package.sh
-    fi
+    bash packaging/macos/package.sh
     if [[ "$ARCH" == arm64 ]]; then
       # Testability rebuilds happen after packaging, keeping test flags out of shipped binaries.
       "${xcode[@]}" test -only-testing:RunnerTests ENABLE_TESTABILITY=YES
@@ -65,14 +60,12 @@ case "$PLATFORM" in
     for dll in msvcp140.dll vcruntime140.dll vcruntime140_1.dll; do
       test -s "build/windows/x64/runner/Release/$dll"
     done
-    if [[ "$package" == true ]]; then
-      mkdir -p build/windows/x64/runner/Release/third_party_notices
-      cp build/release-notices/* build/windows/x64/runner/Release/third_party_notices/
-      MSYS_NO_PATHCONV=1 '/c/Program Files (x86)/Inno Setup 6/ISCC.exe' \
-        "/DAppVersion=$VERSION" "/DAppVersionNumeric=${WINDOWS_VERSION:?}" \
-        "/DBundleDir=$(cygpath -w "$PWD/build/windows/x64/runner/Release")" \
-        "/DOutputDir=$(cygpath -w "$PWD/dist")" "$(cygpath -w "$PWD/packaging/windows/vela.iss")"
-    fi
+    mkdir -p build/windows/x64/runner/Release/third_party_notices
+    cp build/release-notices/* build/windows/x64/runner/Release/third_party_notices/
+    MSYS_NO_PATHCONV=1 '/c/Program Files (x86)/Inno Setup 6/ISCC.exe' \
+      "/DAppVersion=$VERSION" "/DAppVersionNumeric=${WINDOWS_VERSION:?}" \
+      "/DBundleDir=$(cygpath -w "$PWD/build/windows/x64/runner/Release")" \
+      "/DOutputDir=$(cygpath -w "$PWD/dist")" "$(cygpath -w "$PWD/packaging/windows/vela.iss")"
     cmake --build build/windows/x64 --config Release --target vela_updater_test
     build/windows/x64/runner/Release/vela_updater_test.exe
     cmake --build build/windows/x64 --config Release --target vela_clipboard_test
@@ -81,9 +74,7 @@ case "$PLATFORM" in
   linux)
     flutter build linux --release "${defines[@]}"
     python3 linux/runner/updater_helper_test.py build/linux/x64/release/bundle/vela_update_helper
-    if [[ "$package" == true ]]; then
-      bash packaging/linux/package.sh
-    fi
+    bash packaging/linux/package.sh
     ;;
   android)
     case "$ARCH" in
@@ -91,23 +82,19 @@ case "$PLATFORM" in
       x64) android_target=android-x64 ;;
       *) exit 2 ;;
     esac
-    if [[ "$package" == true ]]; then
-      mkdir -p android/app/src/main/assets/third_party_notices
-      cp build/release-notices/* android/app/src/main/assets/third_party_notices/
-    fi
+    mkdir -p android/app/src/main/assets/third_party_notices
+    cp build/release-notices/* android/app/src/main/assets/third_party_notices/
     flutter build apk --release --target-platform "$android_target" "${defines[@]}"
-    if [[ "$package" == true ]]; then
-      suffix=''
-      if [[ "${VELA_PREVIEW_BUILD:-true}" == true ]]; then suffix=-preview; fi
-      if [[ "$ARCH" == x64 ]]; then suffix=-test; fi
-      apk="dist/Vela-$VERSION-android-$ARCH$suffix.apk"
-      cp build/app/outputs/flutter-apk/app-release.apk "$apk"
-      signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
-      if [[ "${VELA_PREVIEW_BUILD:-true}" == true ]]; then
-        "$signer" verify "$apk"
-      else
-        "$signer" verify --print-certs "$apk" | python tool/release/android_signing.py verify-signer
-      fi
+    suffix=''
+    if [[ "${VELA_PREVIEW_BUILD:-true}" == true ]]; then suffix=-preview; fi
+    if [[ "$ARCH" == x64 ]]; then suffix=-test; fi
+    apk="dist/Vela-$VERSION-android-$ARCH$suffix.apk"
+    cp build/app/outputs/flutter-apk/app-release.apk "$apk"
+    signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+    if [[ "${VELA_PREVIEW_BUILD:-true}" == true ]]; then
+      "$signer" verify "$apk"
+    else
+      "$signer" verify --print-certs "$apk" | python tool/release/android_signing.py verify-signer
     fi
     if [[ "$ARCH" == arm64 ]]; then
       (cd android && ./gradlew -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false \

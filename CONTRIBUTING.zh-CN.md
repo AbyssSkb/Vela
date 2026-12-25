@@ -69,9 +69,11 @@ python3 -m unittest discover -s tool/release -p 'test_*.py'
 python3 -m unittest discover -s packaging/linux -p 'test_*.py'
 ```
 
-完整的 Flutter 分析、Flutter 和 Rust 测试、安装包构建都可以在 GitHub 上运行。Flutter 测试使用 Rust 和平台接口的测试替身。系统分享、休眠、后台接收、更新或网络相关的变更，应记录实际跑过的设备检查和结果。`test_driver/` 中的双实例调试驱动可能会修改系统剪贴板。 [CI](https://github.com/AbyssSkb/Vela/actions/workflows/ci.yml) · [安装包](https://github.com/AbyssSkb/Vela/actions/workflows/build.yml) · [外部中继测试](.github/workflows/relay-tests.yml)
+配置好依赖后，在本地运行 `flutter analyze --no-pub` 和针对性测试，例如 `flutter test --no-pub test/background_settings_test.dart`。组件测试使用 Rust 和平台接口的测试替身，无需模拟器。修改 Rust 且本地工具链已就绪时，可用 `cargo test --locked --manifest-path rust/Cargo.toml --lib FILTER` 运行相关测试（可能编译依赖）。
 
-PR 和 main 的 CI 按改动路径选择检查，手动运行 CI 则执行完整测试矩阵。PR 还会验证受影响的原生平台。普通 Dart/Rust 改动不构建安装包；需要设备预览包时，手动运行安装包工作流并选择所需平台和架构。打包相关改动验证受影响的安装包目标。 [工作流选择](docs/releasing.zh-CN.md#工作流)
+Android 联调优先用本地模拟器：`flutter emulators` 列出模拟器，`flutter emulators --launch EMULATOR_ID` 启动，`flutter devices` 确认设备，再用 `flutter run -d DEVICE_ID` 调试。保持会话，按 `r` 热重载。涉及系统分享、休眠、后台接收、更新或网络时，记录实际设备检查结果。模拟器不能证明真机耗电或厂商休眠行为。`test_driver/` 中的双实例驱动可能修改系统剪贴板。
+
+PR 只检查空白、发布与打包脚本、iOS 元数据。合并到 main 不重复跑 CI。仅在准备发布候选时自动运行完整矩阵、iPad 启动验证和签名构建。仍可按需手动运行检查或生成预览包。 [工作流选择](docs/releasing.zh-CN.md#工作流)
 
 ## 发布相关变更
 
