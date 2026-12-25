@@ -52,7 +52,7 @@
 | [iOS and iPadOS preview](../.github/workflows/ios-preview.yml) | 发布候选和手动运行验证 iPad 模拟器启动与恢复；手动运行另存模拟器预览包。 |
 | [Release](../.github/workflows/release.yml) | 版本标签或手动运行可以准备草稿。确认后另行手动发布。 |
 | [Packaged desktop startup smoke](../.github/workflows/package-smoke.yml) | 提供打包运行 ID 并选择 Windows、Linux 或两者，在托管 runner 上验证对应安装包的安装和启动。 |
-| [Android packaged emulator smoke](../.github/workflows/android-emulator-smoke.yml) | 提供已经成功的 Android x64 打包运行 ID，无需重新构建，在模拟器中实际安装并验证 20 次前后台切换（其中 10 次 Activity 销毁）及三次强制停止重启；不计为真机验收。 |
+| [Android packaged emulator smoke](../.github/workflows/android-emulator-smoke.yml) | 复用成功的 Android x64 打包 `run_id`。默认验证安装、20 次前后台切换（其中 10 次 Activity 销毁）及三次强制停止重启。对手动预览包，可将 `acceptance_sha` 设为 APK 源码的完整提交哈希，改用真实对端验证通知、待机、重启和排队投递。`transport_probe` 另加独立的 blob 实验。两种模式都不能测出真机耗电。 |
 | [External relay tests](../.github/workflows/relay-tests.yml) | 选择 `public` 或 `private`，独立于 PR CI 验证中继行为。 |
 
 日常开发在[本地验证](../CONTRIBUTING.zh-CN.md)，合并到 main 不重复检查。发布流程在构建签名安装包前，必须在候选提交上通过完整测试矩阵和 iPad 模拟器启动与恢复测试。

@@ -71,6 +71,15 @@ python3 -m unittest discover -s packaging/linux -p 'test_*.py'
 
 配置好依赖后，在本地运行 `flutter analyze --no-pub` 和针对性测试，例如 `flutter test --no-pub test/background_settings_test.dart`。组件测试使用 Rust 和平台接口的测试替身，无需模拟器。修改 Rust 且本地工具链已就绪时，可用 `cargo test --locked --manifest-path rust/Cargo.toml --lib FILTER` 运行相关测试（可能编译依赖）。
 
+日常开发以 macOS 和 Android 模拟器为主，其他平台到发布时再构建和检查。构建通过不代表已经实机验证。改动投递或后台接收时，优先按需运行以下本地检查：
+
+```sh
+flutter test --no-pub test/app_runtime_test.dart test/incoming_requests_test.dart test/outbox_test.dart
+cargo test --locked --manifest-path rust/Cargo.toml --lib api::node::tests::deliveries::
+```
+
+如需比较 `iroh-blobs` 的存储和重启续传行为，可运行 `cargo run --locked --manifest-path rust/Cargo.toml --features transport-probe --example transport_probe`。这项 4 MiB 本机回环实验不属于正式传输协议，日常测试不需要运行。
+
 Android 联调优先用本地模拟器：`flutter emulators` 列出模拟器，`flutter emulators --launch EMULATOR_ID` 启动，`flutter devices` 确认设备，再用 `flutter run -d DEVICE_ID` 调试。保持会话，按 `r` 热重载。涉及系统分享、休眠、后台接收、更新或网络时，记录实际设备检查结果。模拟器不能证明真机耗电或厂商休眠行为。`test_driver/` 中的双实例驱动可能修改系统剪贴板。
 
 PR 只检查空白、发布与打包脚本、iOS 元数据。合并到 main 不重复跑 CI。仅在准备发布候选时自动运行完整矩阵、iPad 启动验证和签名构建。仍可按需手动运行检查或生成预览包。 [工作流选择](docs/releasing.zh-CN.md#工作流)

@@ -71,6 +71,15 @@ python3 -m unittest discover -s packaging/linux -p 'test_*.py'
 
 Run `flutter analyze --no-pub` and focused tests locally after setup, for example `flutter test --no-pub test/background_settings_test.dart`. Widget tests use mock Rust and platform interfaces; they do not require an emulator. For Rust changes with a configured local toolchain, use `cargo test --locked --manifest-path rust/Cargo.toml --lib FILTER` (this may compile dependencies).
 
+Day-to-day testing targets macOS and the Android emulator. Other packages are built and checked at release time; distinguish build results from tests on those devices. For delivery and background changes, start with the relevant local checks:
+
+```sh
+flutter test --no-pub test/app_runtime_test.dart test/incoming_requests_test.dart test/outbox_test.dart
+cargo test --locked --manifest-path rust/Cargo.toml --lib api::node::tests::deliveries::
+```
+
+To compare `iroh-blobs` storage and restart behavior, run `cargo run --locked --manifest-path rust/Cargo.toml --features transport-probe --example transport_probe`. This optional 4 MiB loopback experiment is not the production protocol or a prerequisite for testing Vela.
+
 For Android integration, use `flutter emulators`, `flutter emulators --launch EMULATOR_ID`, then `flutter devices` and `flutter run -d DEVICE_ID`. Reuse the debug session with `r` for hot reload. Record actual device checks for sharing, sleep, background receiving, updates and networking. An emulator cannot establish real battery drain or OEM sleep behavior. Two-instance drivers in `test_driver/` can change the system clipboard.
 
 PRs check whitespace, release and packaging scripts, and iOS metadata only. Merging to main does not repeat CI. Only release candidates automatically run the full matrix, iPad startup and signed builds. Manual checks and previews remain available on request. [Workflows](docs/releasing.md#workflows)

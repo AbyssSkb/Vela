@@ -12,7 +12,9 @@
 | macOS | 窗口关闭后保留进程和菜单栏入口。可选的「后台保持可用」阻止空闲系统睡眠。macOS 13 起可以配置登录启动，由系统管理登录项。网络变化和唤醒事件会通知 Flutter 恢复节点和在线状态。 |
 | Windows / Linux | 后台接收开启且托盘可用时，关闭窗口后应用继续在托盘运行。窗口、通知和退出由桌面集成层协调。 |
 
-Android 的接收服务可启动共享 FlutterEngine，即使前台没有 Activity。macOS 的可用性设置和登录启动各自检查状态。 [ReceivingService.kt](../android/app/src/main/kotlin/com/example/vela/ReceivingService.kt) · [BootReceiver.kt](../android/app/src/main/kotlin/com/example/vela/BootReceiver.kt) · [AppDelegate.swift](../macos/Runner/AppDelegate.swift) · [MainFlutterWindow.swift](../macos/Runner/MainFlutterWindow.swift)
+Android 无需打开 Activity 就能启动 Flutter 读取设置和安全凭据。没有挂接的 Activity 和待处理工作、连续空闲 10 秒后，服务可以释放引擎，由 Rust 保留监听器和发件箱。来件请求会唤醒 Flutter 处理确认、保存和通知。只按 Home 键可能仍有 Activity 挂接。交接不能让已被终止的进程继续运行，也不能绕过 Doze。 [ReceiverHost.kt](../android/app/src/main/kotlin/com/example/vela/ReceiverHost.kt) · [ReceivingService.kt](../android/app/src/main/kotlin/com/example/vela/ReceivingService.kt) · [BootReceiver.kt](../android/app/src/main/kotlin/com/example/vela/BootReceiver.kt)
+
+macOS 的可用性设置和登录启动各自检查状态。 [AppDelegate.swift](../macos/Runner/AppDelegate.swift) · [MainFlutterWindow.swift](../macos/Runner/MainFlutterWindow.swift)
 
 ## Android 的系统限制
 
@@ -40,9 +42,10 @@ App Nap 会影响不可见应用的计时与资源调度。菜单栏存在时也
 | 后台、短时和长时锁屏 | 发送文字和文件，核对请求通知、接受操作、内容和延迟。 |
 | Android Doze / Low Power Standby | 在隔离设备分别测试两种限制。记录系统状态、豁免、实际收件和退出限制后的恢复。 |
 | Android 重启 | 开启后台接收后重启，首次解锁后保持 Vela 未打开，从已经配对的设备发送文件并核对最终保存内容。关闭后台接收后重试，确认重启不会启动服务。 |
+| Android 原生待机 | 首次解锁后，用 `adb shell dumpsys activity service com.example.vela/.ReceivingService` 确认 `nativeOnly=true engine=false ready=true`。发送文件并核对哈希，再次空闲时确认 `offerWakes` 和 `engineReleases` 均增加、监听器重新就绪。 |
 | Android 进程回收 | 检查系统回收进程后是否重建服务和节点。另记用户主动结束应用及重新打开的结果。 |
 | macOS App Nap、合盖与唤醒 | 分别记录窗口可见、菜单栏、系统睡眠和唤醒情况。用 `pmset -g assertions` 检查空闲睡眠断言。 |
 | Windows/Linux 托盘与睡眠 | 关闭窗口后从托盘恢复，测试通知确认，并检查睡眠或退出登录后的重连。 |
-| 资源开销 | 在相同网络和电量条件下比较后台设置开关前后的耗电、CPU、网络和收件延迟。 |
+| 资源开销 | 保持相同的网络、屏幕和供电条件，让已配对的 Mac 保持空闲。比较关闭后台接收、均衡、省电和持续接收四种情况，记录时长、探测和网络回调次数、传输字节数、唤醒锁时长、CPU、实际耗电及收件延迟。计数器本身不能衡量耗电。 |
 
 2026-11-10 的 Android 35 模拟器记录显示，Sticky 服务在系统进程终止后重建了引擎与节点，并收到了文字和文件。该记录对应当时的模拟器环境。新的候选版本应记录实际结果。修改电池、休眠或登录设置时使用隔离设备，并在测试后恢复。 [发布验收清单](launch-checklist.zh-CN.md)
