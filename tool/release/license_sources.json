@@ -1,5 +1,24 @@
 {
   "packages": {
+    "acto@0.8.2": {
+      "revision": "bfe9c1411ac70998521b4eac52dae96b78c485e5",
+      "files": [
+        {
+          "file": "licenses/rkuhn-acto-bfe9c1411ac70998521b4eac52dae96b78c485e5-Cargo.toml",
+          "url": "https://raw.githubusercontent.com/rkuhn/acto/bfe9c1411ac70998521b4eac52dae96b78c485e5/Cargo.toml",
+          "sha256": "da19caccdb3a4e41fcf9500bfb2890a941dbd4fdc631f0704eae9ece45764cab",
+          "kind": "upstream-license-declaration"
+        },
+        {
+          "file": "licenses/acto-referenced-Apache-2.0.txt",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "kind": "upstream-referenced-standard-terms",
+          "referenced_by": "https://raw.githubusercontent.com/rkuhn/acto/bfe9c1411ac70998521b4eac52dae96b78c485e5/Cargo.toml"
+        }
+      ],
+      "selected_license": "Apache-2.0"
+    },
     "block2@0.6.2": {
       "revision": "b4167b582b2f75f9a1be75495c41b765344fd03c",
       "files": [
@@ -91,33 +110,48 @@
         }
       ]
     },
-    "iroh-base@1.5.0": {
-      "revision": "ea3bbb6ab41fa23816d7f9e3220ab77d444435b2",
+    "iroh-base@1.7.0": {
+      "revision": "21eba9a79aacee3542db5ca2e820c8414e36f26f",
       "files": [
         {
           "file": "licenses/n0-computer-iroh-d6c6963b9602d1b8dd2ba53b6519e7eb19cc7940-LICENSE-MIT",
-          "url": "https://raw.githubusercontent.com/n0-computer/iroh/ea3bbb6ab41fa23816d7f9e3220ab77d444435b2/LICENSE-MIT",
+          "url": "https://raw.githubusercontent.com/n0-computer/iroh/21eba9a79aacee3542db5ca2e820c8414e36f26f/LICENSE-MIT",
           "sha256": "f169adb8124d3b005416d8485d00777c9a7bdd9099982c52a4493f9732e6d050"
         },
         {
           "file": "licenses/n0-computer-iroh-d6c6963b9602d1b8dd2ba53b6519e7eb19cc7940-LICENSE-APACHE",
-          "url": "https://raw.githubusercontent.com/n0-computer/iroh/ea3bbb6ab41fa23816d7f9e3220ab77d444435b2/LICENSE-APACHE",
+          "url": "https://raw.githubusercontent.com/n0-computer/iroh/21eba9a79aacee3542db5ca2e820c8414e36f26f/LICENSE-APACHE",
           "sha256": "903131e2786f073a942fbf8fae122d9e576e4dad758c6da7f9f2ba58fd8611ab"
         }
       ]
     },
-    "iroh-dns@1.5.0": {
-      "revision": "ea3bbb6ab41fa23816d7f9e3220ab77d444435b2",
+    "iroh-dns@1.7.0": {
+      "revision": "21eba9a79aacee3542db5ca2e820c8414e36f26f",
       "files": [
         {
           "file": "licenses/n0-computer-iroh-d6c6963b9602d1b8dd2ba53b6519e7eb19cc7940-LICENSE-MIT",
-          "url": "https://raw.githubusercontent.com/n0-computer/iroh/ea3bbb6ab41fa23816d7f9e3220ab77d444435b2/LICENSE-MIT",
+          "url": "https://raw.githubusercontent.com/n0-computer/iroh/21eba9a79aacee3542db5ca2e820c8414e36f26f/LICENSE-MIT",
           "sha256": "f169adb8124d3b005416d8485d00777c9a7bdd9099982c52a4493f9732e6d050"
         },
         {
           "file": "licenses/n0-computer-iroh-d6c6963b9602d1b8dd2ba53b6519e7eb19cc7940-LICENSE-APACHE",
-          "url": "https://raw.githubusercontent.com/n0-computer/iroh/ea3bbb6ab41fa23816d7f9e3220ab77d444435b2/LICENSE-APACHE",
+          "url": "https://raw.githubusercontent.com/n0-computer/iroh/21eba9a79aacee3542db5ca2e820c8414e36f26f/LICENSE-APACHE",
           "sha256": "903131e2786f073a942fbf8fae122d9e576e4dad758c6da7f9f2ba58fd8611ab"
+        }
+      ]
+    },
+    "iroh-mdns-address-lookup@0.6.1": {
+      "revision": "0f5f547cc65514e4537d4e66f776319ea8e30a2e",
+      "files": [
+        {
+          "file": "licenses/n0-computer-net-tools-0030e57fc70981895bb86212ff0f059cc41c8a4e-LICENSE-MIT",
+          "url": "https://raw.githubusercontent.com/n0-computer/iroh-address-lookups/0f5f547cc65514e4537d4e66f776319ea8e30a2e/LICENSE-MIT",
+          "sha256": "33616ec4c88b6e00de66e6c06f1a55d80bb32a9d7939f3aa83d28e673a1adcae"
+        },
+        {
+          "file": "licenses/n0-computer-net-tools-0030e57fc70981895bb86212ff0f059cc41c8a4e-LICENSE-APACHE",
+          "url": "https://raw.githubusercontent.com/n0-computer/iroh-address-lookups/0f5f547cc65514e4537d4e66f776319ea8e30a2e/LICENSE-APACHE",
+          "sha256": "7986218ec4ea89de3511a843ae27fea2584a525036c220ff7b26589179f07888"
         }
       ]
     },
@@ -181,17 +215,17 @@
         }
       ]
     },
-    "n0-error-macros@1.0.1": {
-      "revision": "596f4113918712d545cbb25b7fa12c7153706f54",
+    "n0-error-macros@1.0.3": {
+      "revision": "43c4be4c27ad4601b722ad2b97dc85b768756ac9",
       "files": [
         {
           "file": "licenses/n0-computer-iroh-metrics-a9afb7cd49bb3804fffefec61647993851f9b8c8-LICENSE-MIT",
-          "url": "https://raw.githubusercontent.com/n0-computer/n0-error/596f4113918712d545cbb25b7fa12c7153706f54/LICENSE-MIT",
+          "url": "https://raw.githubusercontent.com/n0-computer/n0-error/43c4be4c27ad4601b722ad2b97dc85b768756ac9/LICENSE-MIT",
           "sha256": "339060c99d5c80c2742cae417f765980afe6b0149a78f959bbf2a79f19ab3af5"
         },
         {
           "file": "licenses/n0-computer-iroh-metrics-a9afb7cd49bb3804fffefec61647993851f9b8c8-LICENSE-APACHE",
-          "url": "https://raw.githubusercontent.com/n0-computer/n0-error/596f4113918712d545cbb25b7fa12c7153706f54/LICENSE-APACHE",
+          "url": "https://raw.githubusercontent.com/n0-computer/n0-error/43c4be4c27ad4601b722ad2b97dc85b768756ac9/LICENSE-APACHE",
           "sha256": "7953ad8cebf4e01199521a5faa221ef59bec5cee0a9856b179590613a8560cbc"
         }
       ]
@@ -211,17 +245,17 @@
         }
       ]
     },
-    "netwatch@0.20.2": {
-      "revision": "334793cfdaf3487db0c721b9312179a8ae3b0dcb",
+    "netwatch@0.20.3": {
+      "revision": "900a2e64d244f21bbf0dfd610506d511fae5a45a",
       "files": [
         {
           "file": "licenses/n0-computer-net-tools-0030e57fc70981895bb86212ff0f059cc41c8a4e-LICENSE-MIT",
-          "url": "https://raw.githubusercontent.com/n0-computer/net-tools/334793cfdaf3487db0c721b9312179a8ae3b0dcb/LICENSE-MIT",
+          "url": "https://raw.githubusercontent.com/n0-computer/net-tools/900a2e64d244f21bbf0dfd610506d511fae5a45a/LICENSE-MIT",
           "sha256": "33616ec4c88b6e00de66e6c06f1a55d80bb32a9d7939f3aa83d28e673a1adcae"
         },
         {
           "file": "licenses/n0-computer-net-tools-0030e57fc70981895bb86212ff0f059cc41c8a4e-LICENSE-APACHE",
-          "url": "https://raw.githubusercontent.com/n0-computer/net-tools/334793cfdaf3487db0c721b9312179a8ae3b0dcb/LICENSE-APACHE",
+          "url": "https://raw.githubusercontent.com/n0-computer/net-tools/900a2e64d244f21bbf0dfd610506d511fae5a45a/LICENSE-APACHE",
           "sha256": "7986218ec4ea89de3511a843ae27fea2584a525036c220ff7b26589179f07888"
         }
       ]
