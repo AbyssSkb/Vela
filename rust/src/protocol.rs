@@ -40,6 +40,9 @@ pub(crate) struct DeliveryTag {
     pub(crate) digest: String,
     #[serde(default)]
     pub(crate) known: bool,
+    // Omit false so the checksum of an existing outbox manifest is unchanged.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) resume: bool,
 }
 
 pub(crate) mod delivery {
@@ -51,6 +54,7 @@ pub(crate) mod delivery {
     pub(crate) const CONFLICT: u8 = 6;
     pub(crate) const UNKNOWN: u8 = 7;
     pub(crate) const FAILED: u8 = 8;
+    pub(crate) const CANCELLED: u32 = 87;
 }
 
 pub(crate) mod presence {

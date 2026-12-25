@@ -2,7 +2,10 @@
 //! Only a complete, renamed directory can be picked up for delivery.
 use crate::api::node::validation::valid_file_name;
 use crate::content_kind::ContentKind;
-use crate::delivery_store::{check_space, now_ms, read_json, valid_id, write_atomic, LIFETIME_MS};
+use crate::delivery_store::{
+    check_space, now_ms, read_json, valid_id, write_atomic, LIFETIME_MS, MAX_PENDING,
+    MAX_PENDING_BYTES,
+};
 use crate::failure_code::FailureCode;
 use crate::protocol::{DeliveryHeader, DeliveryTag, RequestHeader, TransferFileHeader, MAX_HEADER};
 use anyhow::{ensure, Context, Result};
@@ -20,8 +23,6 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 
 pub(crate) const MAX_TERMINAL: usize = 128;
-const MAX_PENDING: usize = 128;
-const MAX_BYTES: u64 = 32 * 1024 * 1024 * 1024;
 const MAX_MANIFEST: u64 = 64 * 1024;
 const MANIFEST: &str = "record.json";
 const PAYLOAD: &str = "payload";
@@ -187,7 +188,7 @@ struct Usage {
 
 impl Usage {
     fn including(self, size: u64) -> Result<Self> {
-        if self.count >= MAX_PENDING || size > MAX_BYTES - self.bytes {
+        if self.count >= MAX_PENDING || size > MAX_PENDING_BYTES - self.bytes {
             return Err(FailureCode::StorageFull.error("local delivery queue is full"));
         }
         Ok(Self {
@@ -315,6 +316,7 @@ impl OutboxStore {
                 id,
                 digest: String::new(),
                 known: false,
+                resume: true,
             }),
         };
         // Each digest adds exactly 64 hex bytes, regardless of the file data.

@@ -7,6 +7,9 @@ use tokio::time::timeout;
 
 const LIMIT: Duration = Duration::from_secs(10);
 
+#[path = "resume_tests.rs"]
+mod resume;
+
 async fn node(root: &Path, secret: &[u8]) -> (VelaNode, MemoryLookup) {
     let book = MemoryLookup::new();
     let endpoint = Endpoint::builder(presets::Minimal)
@@ -310,6 +313,7 @@ async fn replay_after_receiver_restart_recovers_the_receipt_without_a_second_sav
             id: "12".repeat(16),
             digest: hex::encode(Sha256::digest(checksum)),
             known: false,
+            resume: false,
         }),
     };
     let (conn, mut send, mut recv) = open_offer(&sender, &receiver, &header).await;

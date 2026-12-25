@@ -1,5 +1,6 @@
 use crate::delivery_store::{now_ms, read_json, valid_id, write_atomic, LIFETIME_MS};
 use crate::failure_code::FailureCode;
+use crate::partial::{self, Parts, Publication};
 use crate::protocol::{delivery, DeliveryTag, RequestHeader};
 use anyhow::{anyhow, ensure, Context, Result};
 use iroh::endpoint::{Connection, WeakConnectionHandle};
@@ -21,6 +22,8 @@ const MAX_MARKER_BYTES: u64 = 8 * 1024 * 1024; // ReceiveJournal's limit
 
 pub(crate) struct Inbox {
     ledger: Arc<tokio::sync::Mutex<Ledger>>,
+    writer: Arc<tokio::sync::Mutex<()>>,
+    schedule: tokio::sync::Notify,
 }
 
 pub(crate) enum Admission {
@@ -78,6 +81,7 @@ enum Decision {
         marker: PathBuf,
         sha256: String,
     },
+    Publishing,
     Saved,
     Failed,
     Unknown,
@@ -98,6 +102,7 @@ pub(crate) struct Attempt {
     key: Arc<Key>,
     digest: [u8; 32],
     lease: Arc<Lease>,
+    sizes: Option<Vec<u64>>,
 }
 
 impl Claim {
@@ -187,7 +192,10 @@ impl Receipt {
         ensure!(
             matches!(
                 self.decision,
-                Decision::Pending | Decision::Accepted | Decision::Saving { .. }
+                Decision::Pending
+                    | Decision::Accepted
+                    | Decision::Saving { .. }
+                    | Decision::Publishing
             ),
             "delivery already handled"
         );
@@ -195,6 +203,7 @@ impl Receipt {
         // filled up during cancellation or unpairing. A missing known ID is
         // also non-retryable, but cannot replay the more specific result.
         let accepted = matches!(self.decision, Decision::Accepted);
+        let cleanup = partial::clear(&path.with_extension("parts"));
         if let Err(error) = self.record(path, decision) {
             if accepted {
                 self.decision = Decision::Unknown;
@@ -202,7 +211,7 @@ impl Receipt {
             }
             return Err(error);
         }
-        Ok(())
+        cleanup
     }
 }
 
@@ -214,10 +223,18 @@ impl Ledger {
             "invalid inbox directory"
         );
         let now = now_ms();
+        let mut partials = Vec::new();
         let mut entries = HashMap::new();
         for file in fs::read_dir(&root)? {
             let file = file?;
             let name = file.file_name();
+            if let Some((sender, id)) = name.to_str().and_then(partial::key) {
+                partials.push(Key {
+                    sender: sender.into(),
+                    id: id.into(),
+                });
+                continue;
+            }
             let Some((sender, id)) = name
                 .to_str()
                 .and_then(|s| s.strip_suffix(".json"))
@@ -250,6 +267,8 @@ impl Ledger {
                     Decision::Unknown
                 };
                 receipt.record(&path, decision)?;
+            } else if matches!(receipt.decision, Decision::Publishing) {
+                receipt.record(&path, Decision::Unknown)?;
             }
             let key = Key {
                 sender: sender.to_owned(),
@@ -263,6 +282,14 @@ impl Ledger {
                 },
             );
         }
+        for key in partials {
+            if !entries
+                .get(&key)
+                .is_some_and(|entry| entry.receipt.resumable(now))
+            {
+                partial::clear(&key.path(&root).with_extension("parts"))?;
+            }
+        }
         Ok(Self {
             root,
             entries,
@@ -271,9 +298,27 @@ impl Ledger {
         })
     }
 
+    fn expire_partial(&mut self, now: u64) -> Result<bool> {
+        let mut idle = true;
+        for (key, entry) in &mut self.entries {
+            if matches!(entry.receipt.decision, Decision::Accepted) && !entry.receipt.resumable(now)
+            {
+                if entry.busy() {
+                    idle = false;
+                    continue;
+                }
+                entry
+                    .receipt
+                    .invalidate(&key.path(&self.root), Decision::Unknown)?;
+            }
+        }
+        Ok(idle)
+    }
+
     fn prune(&mut self, now: u64) -> Result<()> {
         for (key, entry) in self.entries.extract_if(|_, entry| entry.expired(now)) {
             if !matches!(entry.receipt.decision, Decision::Pending) {
+                partial::clear(&key.path(&self.root).with_extension("parts"))?;
                 fs::remove_file(key.path(&self.root))?;
             }
         }
@@ -287,6 +332,8 @@ impl Inbox {
         let ledger = spawn_blocking(move || Ledger::load(root)).await??;
         Ok(Arc::new(Self {
             ledger: Arc::new(tokio::sync::Mutex::new(ledger)),
+            writer: Arc::new(tokio::sync::Mutex::new(())),
+            schedule: tokio::sync::Notify::new(),
         }))
     }
 
@@ -296,14 +343,46 @@ impl Inbox {
         let mut ledger = self.ledger.lock().await;
         ledger.closed = true;
         ledger.entries.clear();
+        drop(ledger);
+        // Never let a new node reopen a partial still being flushed or published.
+        drop(self.writer.lock().await);
+    }
+
+    // One alarm for all interrupted receives. No periodic work while idle.
+    pub(crate) async fn maintain(&self) {
+        loop {
+            let changed = self.schedule.notified();
+            let next = {
+                let ledger = self.ledger.lock().await;
+                ledger
+                    .entries
+                    .values()
+                    .filter(|entry| matches!(entry.receipt.decision, Decision::Accepted))
+                    .map(|entry| entry.receipt.updated_ms.saturating_add(LIFETIME_MS))
+                    .min()
+            };
+            let Some(deadline) = next else {
+                changed.await;
+                continue;
+            };
+            tokio::select! {
+                _ = changed => continue,
+                _ = tokio::time::sleep(std::time::Duration::from_millis(deadline.saturating_sub(now_ms()))) => (),
+            }
+            let result = self.update(|ledger| ledger.expire_partial(now_ms())).await;
+            if !matches!(result, Ok(true)) {
+                // A transfer still owns its files or the volume is unavailable.
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            }
+        }
     }
 
     // Move the lock into the blocking task. Dropping the caller's future must
     // never permit another claim while the disk transition is still running.
-    async fn update(
+    async fn update<T: Send + 'static>(
         &self,
-        action: impl FnOnce(&mut Ledger) -> Result<()> + Send + 'static,
-    ) -> Result<()> {
+        action: impl FnOnce(&mut Ledger) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
         let mut ledger = self.ledger.clone().lock_owned().await;
         if ledger.closed {
             return Err(FailureCode::NodeClosed.error("endpoint closed"));
@@ -364,7 +443,9 @@ impl Inbox {
                 Decision::Declined => return Ok(Admission::Reply(delivery::DECLINED)),
                 Decision::Failed => return Ok(Admission::Reply(delivery::FAILED)),
                 Decision::Pending => return Ok(Admission::Reply(delivery::BUSY)),
-                Decision::Accepted | Decision::Saving { .. } if entry.busy() => {
+                Decision::Accepted | Decision::Saving { .. } | Decision::Publishing
+                    if entry.busy() =>
+                {
                     return Ok(Admission::Reply(delivery::BUSY));
                 }
                 Decision::Accepted if receipt.resumable(now) => {}
@@ -399,6 +480,13 @@ impl Inbox {
                 key,
                 digest,
                 lease,
+                sizes: (tag.resume && offer.size >= partial::MIN_SIZE).then(|| {
+                    if offer.files.is_empty() {
+                        vec![offer.size]
+                    } else {
+                        offer.files.iter().map(|file| file.size).collect()
+                    }
+                }),
             })),
         }))
     }
@@ -436,10 +524,10 @@ impl Inbox {
 }
 
 impl Attempt {
-    async fn update(
+    async fn update<T: Send + 'static>(
         &self,
-        action: impl FnOnce(&mut Receipt, &Path) -> Result<()> + Send + 'static,
-    ) -> Result<()> {
+        action: impl FnOnce(&mut Receipt, &Path) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
         let key = self.key.clone();
         let lease = self.lease.clone();
         self.inbox
@@ -454,13 +542,35 @@ impl Attempt {
             .await
     }
 
+    pub(crate) async fn reserve(&mut self) -> Result<Option<Parts>> {
+        let Some(sizes) = self.sizes.take() else {
+            return Ok(None);
+        };
+        let writer = self
+            .inbox
+            .writer
+            .clone()
+            .try_lock_owned()
+            .map_err(|_| FailureCode::Network.error("another large receive is in progress"))?;
+        self.update(move |receipt, path| {
+            ensure!(
+                matches!(receipt.decision, Decision::Pending) || receipt.resumable(now_ms()),
+                "stale delivery"
+            );
+            Parts::open(path.with_extension("parts"), sizes, writer).map(Some)
+        })
+        .await
+    }
+
     pub(crate) async fn accept(&self) -> Result<()> {
         self.update(|receipt, path| match receipt.decision {
             Decision::Pending => receipt.record(path, Decision::Accepted),
             Decision::Accepted if receipt.resumable(now_ms()) => Ok(()),
             _ => Err(anyhow!("delivery already handled")),
         })
-        .await
+        .await?;
+        self.inbox.schedule.notify_one();
+        Ok(())
     }
 
     pub(crate) async fn decline(&self) -> Result<()> {
@@ -478,7 +588,8 @@ impl Attempt {
         digest: [u8; 32],
         completion_path: Option<String>,
         files: Vec<serde_json::Value>,
-    ) -> Result<()> {
+        publication: Option<Publication>,
+    ) -> Result<Vec<PathBuf>> {
         if digest != self.digest {
             return Err(FailureCode::SaveFailed.error("delivery checksum mismatch"));
         }
@@ -487,37 +598,52 @@ impl Attempt {
                 matches!(receipt.decision, Decision::Accepted),
                 "delivery not accepted"
             );
-            let Some(marker) = completion_path else {
-                return receipt.record(path, Decision::Saved);
+            let marker = if let Some(marker) = completion_path {
+                let marker = PathBuf::from(marker);
+                if !marker.is_absolute()
+                    || marker.try_exists().map_err(|error| {
+                        FailureCode::SaveFailed.io(error, "cannot inspect completion path")
+                    })?
+                {
+                    return Err(FailureCode::SaveFailed.error("invalid completion path"));
+                }
+                let bytes = serde_json::to_vec(&files)?;
+                if bytes.len() as u64 > MAX_MARKER_BYTES {
+                    return Err(FailureCode::SaveFailed.error("receive marker too large"));
+                }
+                let sha256 = hex::encode(Sha256::digest(&bytes));
+                receipt.record(
+                    path,
+                    Decision::Saving {
+                        marker: marker.clone(),
+                        sha256,
+                    },
+                )?;
+                Some((marker, bytes))
+            } else {
+                if publication.is_some() {
+                    receipt.record(path, Decision::Publishing)?;
+                }
+                None
             };
-            let marker = PathBuf::from(marker);
-            if !marker.is_absolute()
-                || marker.try_exists().map_err(|error| {
-                    FailureCode::SaveFailed.io(error, "cannot inspect completion path")
-                })?
-            {
-                return Err(FailureCode::SaveFailed.error("invalid completion path"));
+            let published = publication.map(Publication::publish).transpose()?;
+            if let Some((marker, bytes)) = marker {
+                persist_marker(&marker, &bytes)?;
             }
-            let bytes = serde_json::to_vec(&files)?;
-            if bytes.len() as u64 > MAX_MARKER_BYTES {
-                return Err(FailureCode::SaveFailed.error("receive marker too large"));
+            let paths = published.map(|files| files.commit()).unwrap_or_default();
+            if let Err(error) = partial::clear(&path.with_extension("parts")) {
+                log::warn!(
+                    "partial cleanup pending: {:?}",
+                    error.downcast_ref::<io::Error>().map(io::Error::kind)
+                );
             }
-            let sha256 = hex::encode(Sha256::digest(&bytes));
-            receipt.record(
-                path,
-                Decision::Saving {
-                    marker: marker.clone(),
-                    sha256,
-                },
-            )?;
-            persist_marker(&marker, &bytes)?;
             // Once the marker lands, data belongs to the receiver. Even if the
             // ledger can't be finalized, never clean up or retry the payload.
             if let Err(error) = receipt.record(path, Decision::Saved) {
                 receipt.decision = Decision::Saved;
                 return Err(FailureCode::ResultUnknown.error(error));
             }
-            Ok(())
+            Ok(paths)
         })
         .await
     }

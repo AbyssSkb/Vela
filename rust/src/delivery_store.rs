@@ -10,6 +10,8 @@ use std::{
 };
 
 pub(crate) const LIFETIME_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+pub(crate) const MAX_PENDING_BYTES: u64 = 32 * 1024 * 1024 * 1024;
+pub(crate) const MAX_PENDING: usize = 128;
 
 pub(crate) fn now_ms() -> u64 {
     SystemTime::now()

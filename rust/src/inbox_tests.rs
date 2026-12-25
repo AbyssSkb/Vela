@@ -22,6 +22,7 @@ fn tag() -> DeliveryTag {
         id: "0123456789abcdef0123456789abcdef".into(),
         digest: hex::encode(digest()),
         known: false,
+        resume: false,
     }
 }
 
@@ -37,6 +38,45 @@ async fn reply(inbox: &Arc<Inbox>, sender: &str, tag: &DeliveryTag) -> u8 {
         Admission::Reply(code) => code,
         Admission::Offer(_) => panic!("unexpected prompt"),
     }
+}
+
+#[tokio::test]
+async fn expire_only_idle_partials_and_clean_orphans_without_reusing_consent() {
+    let root = tempfile::tempdir().unwrap();
+    let inbox = Inbox::open(root.path().into()).await.unwrap();
+    let mut tag = tag();
+    tag.resume = true;
+    let header = RequestHeader {
+        size: partial::MIN_SIZE,
+        ..offer()
+    };
+    let Admission::Offer(claim) = inbox.admit(ALICE, &header, &tag).await.unwrap() else {
+        panic!("missing offer")
+    };
+    let mut attempt = claim.take().unwrap();
+    let parts = attempt.reserve().await.unwrap().unwrap();
+    attempt.accept().await.unwrap();
+    let path = root.path().join(format!("{}-{}.parts", ALICE, tag.id));
+    fs::write(path.join("0"), b"saved prefix").unwrap();
+    let now = now_ms() + LIFETIME_MS;
+    assert!(!inbox.ledger.lock().await.expire_partial(now).unwrap());
+    assert!(path.exists());
+    drop((parts, attempt, claim));
+    assert!(inbox.ledger.lock().await.expire_partial(now).unwrap());
+    assert!(!path.exists());
+    drop(inbox);
+    fs::create_dir(&path).unwrap();
+    let other = root.path().join(format!("{}-{}.parts", BOB, tag.id));
+    fs::create_dir(&other).unwrap();
+    fs::create_dir(root.path().join("unrelated.parts")).unwrap();
+    let inbox = Inbox::open(root.path().into()).await.unwrap();
+    assert!(!path.exists() && !other.exists());
+    assert!(root.path().join("unrelated.parts").exists());
+    tag.known = true;
+    assert!(matches!(
+        inbox.admit(ALICE, &header, &tag).await.unwrap(),
+        Admission::Reply(delivery::UNKNOWN)
+    ));
 }
 
 #[tokio::test]
@@ -80,7 +120,7 @@ async fn terminal_results_survive_restart_and_never_cross_sender_or_content() {
     let saved = claim(&inbox, ALICE, &tag).await.take().unwrap();
     saved.accept().await.unwrap();
     saved
-        .save(digest(), Some(marker.to_str().unwrap().into()), files)
+        .save(digest(), Some(marker.to_str().unwrap().into()), files, None)
         .await
         .unwrap();
     drop(saved);
@@ -200,7 +240,12 @@ async fn batch_order_and_aggregate_are_both_bound_before_commit() {
         .chain_update(first)
         .finalize();
     let result = attempt
-        .save(wrong.into(), Some(marker.to_str().unwrap().into()), vec![])
+        .save(
+            wrong.into(),
+            Some(marker.to_str().unwrap().into()),
+            vec![],
+            None,
+        )
         .await;
     assert_eq!(
         FailureCode::of(&result.unwrap_err()),
@@ -226,7 +271,12 @@ async fn revoked_claims_cannot_commit_or_mutate_a_fresh_pairing() {
     inbox.forget(ALICE).await.unwrap();
     let marker = dir.path().join("complete.json");
     assert!(renewed
-        .save(digest(), Some(marker.to_str().unwrap().into()), vec![])
+        .save(
+            digest(),
+            Some(marker.to_str().unwrap().into()),
+            vec![],
+            None
+        )
         .await
         .is_err());
     assert!(!marker.exists());
@@ -256,7 +306,7 @@ async fn handing_off_the_store_fences_late_completions_but_preserves_authorizati
     inbox.close().await;
     let next = Inbox::open(root.clone()).await.unwrap();
     assert!(claim(&next, ALICE, &tag).await.accepted());
-    assert!(late.save(digest(), None, vec![]).await.is_err());
+    assert!(late.save(digest(), None, vec![], None).await.is_err());
     assert_eq!(reply(&inbox, ALICE, &tag).await, delivery::BUSY);
     drop(next);
     let restarted = Inbox::open(root).await.unwrap();
@@ -269,7 +319,7 @@ async fn live_receipts_survive_capacity_pressure_and_abandoned_slots_are_reused(
     let inbox = Inbox::open(dir.path().join("inbox")).await.unwrap();
     let saved = claim(&inbox, ALICE, &tag()).await.take().unwrap();
     saved.accept().await.unwrap();
-    saved.save(digest(), None, vec![]).await.unwrap();
+    saved.save(digest(), None, vec![], None).await.unwrap();
     drop(saved);
     let mut pending = Vec::new();
     let mut next = tag();

@@ -600,6 +600,13 @@ impl Queue {
     }
 
     async fn run(self: Arc<Self>) {
+        tokio::select! {
+            _ = self.inbox.maintain() => (),
+            _ = self.process_outbox() => (),
+        }
+    }
+
+    async fn process_outbox(&self) {
         while !*self.stop.borrow() {
             let changed = self.wake.notified();
             match self.next().await {
